@@ -1,0 +1,65 @@
+package com.tereshkevich.senlatakehometest.client;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+
+import org.junit.jupiter.api.Test;
+
+class RetryAfterParserTest {
+
+    private static final Instant NOW = Instant.parse("2026-09-30T12:00:00Z");
+    private static final Duration MAX = Duration.ofSeconds(10);
+
+    @Test
+    void returnsEmptyForNullBlankOrUnparseableValues() {
+        assertThat(RetryAfterParser.parse(null, NOW, MAX)).isEmpty();
+        assertThat(RetryAfterParser.parse("", NOW, MAX)).isEmpty();
+        assertThat(RetryAfterParser.parse("   ", NOW, MAX)).isEmpty();
+        assertThat(RetryAfterParser.parse("soon", NOW, MAX)).isEmpty();
+        assertThat(RetryAfterParser.parse("-5", NOW, MAX)).isEmpty();
+    }
+
+    @Test
+    void parsesDeltaSeconds() {
+        assertThat(RetryAfterParser.parse("0", NOW, MAX)).contains(Duration.ZERO);
+        assertThat(RetryAfterParser.parse(" 5 ", NOW, MAX)).contains(Duration.ofSeconds(5));
+    }
+
+    @Test
+    void capsByMaxRetryAfter() {
+        assertThat(RetryAfterParser.parse("60", NOW, MAX)).contains(MAX);
+    }
+
+    @Test
+    void returnsUncappedValueWhenMaxIsNull() {
+        assertThat(RetryAfterParser.parse("60", NOW, null)).contains(Duration.ofSeconds(60));
+    }
+
+    @Test
+    void handlesOverflowingSecondsValue() {
+        assertThat(RetryAfterParser.parse("99999999999999999999999999", NOW, MAX)).contains(MAX);
+        assertThat(RetryAfterParser.parse("99999999999999999999999999", NOW, null))
+                .contains(Duration.ofDays(365));
+    }
+
+    @Test
+    void parsesHttpDateInFuture() {
+        String header = DateTimeFormatter.RFC_1123_DATE_TIME
+                .format(NOW.plusSeconds(7).atZone(ZoneOffset.UTC));
+
+        assertThat(RetryAfterParser.parse(header, NOW, MAX)).contains(Duration.ofSeconds(7));
+    }
+
+    @Test
+    void returnsZeroForHttpDateInThePast() {
+        String header = DateTimeFormatter.RFC_1123_DATE_TIME
+                .format(ZonedDateTime.ofInstant(NOW.minusSeconds(30), ZoneOffset.UTC));
+
+        assertThat(RetryAfterParser.parse(header, NOW, MAX)).contains(Duration.ZERO);
+    }
+}
