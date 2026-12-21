@@ -1,0 +1,46 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-create-prices-table
+      author: backend-dev
+      changes:
+        - createTable:
+            tableName: prices
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: symbol
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: price
+                  type: NUMERIC(38,8)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: fetched_at
+                  type: TIMESTAMPTZ
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_prices_symbol_fetched_at
+            tableName: prices
+            columns:
+              - column:
+                  name: symbol
+              - column:
+                  name: fetched_at
+        - createIndex:
+            indexName: idx_prices_fetched_at
+            tableName: prices
+            columns:
+              - column:
+                  name: fetched_at
+      rollback:
+        - dropTable:
+            tableName: prices
