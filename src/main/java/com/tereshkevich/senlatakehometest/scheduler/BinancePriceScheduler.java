@@ -39,9 +39,9 @@ public class BinancePriceScheduler {
             log.info("Saved Binance average price for {}: {} (fetchedAt={})",
                     symbol, price, saved.getFetchedAt());
         } catch (BinanceClientException ex) {
-            // Expected external failure (network, timeouts, rate limits): log without stack trace
-            // and let the scheduler continue polling on the next tick.
-            log.warn("Failed to poll Binance average price for {}: {}", symbol, ex.getMessage());
+            // Expected external failure (network, timeouts, rate limits): BinanceClient already logs
+            // the details at WARN, so avoid duplicate WARN here. Keep the scheduler alive for the next tick.
+            log.debug("Failed to poll Binance average price for {}: {}", symbol, ex.getMessage());
         } catch (Exception ex) {
             log.error("Failed to poll Binance average price for {}", symbol, ex);
         }

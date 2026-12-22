@@ -92,6 +92,47 @@ class BinancePropertiesTest {
     }
 
     @Test
+    void rejectsBlankBaseUrl() {
+        for (String blank : List.of("", " ", "   ", "\t\n")) {
+            assertThatThrownBy(() -> propertiesWithBaseUrl(blank))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("binance.base-url must not be blank");
+        }
+
+        assertThatThrownBy(() -> propertiesWithBaseUrl(null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("binance.base-url must not be blank");
+    }
+
+    @Test
+    void acceptsDefaultAndValidBaseUrls() {
+        contextRunner.run(context -> {
+            BinanceProperties properties = context.getBean(BinanceProperties.class);
+            assertThat(properties.baseUrl()).isEqualTo("https://api.binance.com");
+        });
+
+        assertThat(propertiesWithBaseUrl("https://api.binance.com").baseUrl())
+                .isEqualTo("https://api.binance.com");
+        assertThat(propertiesWithBaseUrl("https://example.test").baseUrl())
+                .isEqualTo("https://example.test");
+    }
+
+    @Test
+    void contextFailsToBindWhenBaseUrlIsBlank() {
+        for (String blank : List.of("", "   ")) {
+            contextRunner.withPropertyValues("binance.base-url=" + blank)
+                    .run(context -> {
+                        assertThat(context).hasFailed();
+                        Throwable failure = context.getStartupFailure();
+                        assertThat(failure).isNotNull();
+                        assertThat(NestedExceptionUtils.getMostSpecificCause(failure))
+                                .isInstanceOf(IllegalArgumentException.class)
+                                .hasMessageContaining("binance.base-url");
+                    });
+        }
+    }
+
+    @Test
     void contextFailsToBindWhenPollIntervalIsZeroOrBelowOneMillisecond() {
         for (String invalidInterval : List.of("PT0S", "PT0.0005S")) {
             contextRunner.withPropertyValues("binance.poll-interval=" + invalidInterval)
@@ -107,10 +148,18 @@ class BinancePropertiesTest {
     }
 
     private static BinanceProperties propertiesWithPollInterval(Duration pollInterval) {
+        return properties(pollInterval, "https://api.binance.com");
+    }
+
+    private static BinanceProperties propertiesWithBaseUrl(String baseUrl) {
+        return properties(Duration.ofSeconds(30), baseUrl);
+    }
+
+    private static BinanceProperties properties(Duration pollInterval, String baseUrl) {
         return new BinanceProperties(
                 pollInterval,
                 "BNBUSDT",
-                "https://api.binance.com",
+                baseUrl,
                 new BinanceProperties.Scheduler(true),
                 new BinanceProperties.Client(
                         Duration.ofSeconds(3),

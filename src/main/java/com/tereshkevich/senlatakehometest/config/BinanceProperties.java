@@ -21,6 +21,9 @@ public record BinanceProperties(
             throw new IllegalArgumentException(
                     "binance.poll-interval must be a positive duration of at least 1ms");
         }
+        if (baseUrl == null || baseUrl.isBlank()) {
+            throw new IllegalArgumentException("binance.base-url must not be blank");
+        }
     }
 
     public record Scheduler(
