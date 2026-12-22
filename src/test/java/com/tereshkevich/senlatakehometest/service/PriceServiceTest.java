@@ -67,6 +67,7 @@ class PriceServiceTest {
                         Duration.ofSeconds(5),
                         3,
                         Duration.ofMillis(500),
+                        Duration.ofSeconds(10),
                         Duration.ofSeconds(10)));
         Clock clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
         priceService = new PriceService(priceRepository, properties, clock);
@@ -246,6 +247,31 @@ class PriceServiceTest {
                 .hasMessageContaining("size");
 
         verifyNoInteractions(priceRepository);
+    }
+
+    @Test
+    void getPricesWithHugePageAndSizeThrowsInvalidRequest() {
+        assertThatThrownBy(() -> priceService.getPrices(FROM, TO, 1_000_000_000, 3))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("page");
+        assertThatThrownBy(() -> priceService.getPrices(FROM, TO, Integer.MAX_VALUE, 2))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("page");
+
+        verifyNoInteractions(priceRepository);
+    }
+
+    @Test
+    void getPricesAcceptsPageSizeProductAtIntMaxBoundary() {
+        when(priceRepository.findBySymbolAndFetchedAtBetween(eq(SYMBOL), eq(FROM), eq(TO), any(Pageable.class)))
+                .thenAnswer(invocation -> Page.empty(invocation.getArgument(3)));
+
+        // 21_474_836 * 100 = 2_147_483_600 <= Integer.MAX_VALUE
+        PricePageResponse response = priceService.getPrices(FROM, TO, 21_474_836, 100);
+
+        assertThat(response.size()).isEqualTo(100);
+        assertThat(response.items()).isEmpty();
+        assertThat(response.totalElements()).isZero();
     }
 
     @Test

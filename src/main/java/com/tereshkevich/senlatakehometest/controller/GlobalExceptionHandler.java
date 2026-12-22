@@ -8,11 +8,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.tereshkevich.senlatakehometest.exception.InsufficientDataException;
 import com.tereshkevich.senlatakehometest.exception.InvalidRequestException;
@@ -21,6 +25,14 @@ import com.tereshkevich.senlatakehometest.exception.PriceNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 
+/**
+ * Translates application and framework exceptions into RFC 9457 {@link ProblemDetail} responses.
+ *
+ * <p>Application errors keep their dedicated handlers; standard MVC errors (unknown path,
+ * unsupported HTTP method or media type, unreadable body, ...) are exposed by the framework as
+ * {@link ErrorResponse} and are rendered with their own status instead of falling through to 500.
+ * Only genuinely unexpected exceptions produce {@code 500 Internal Server Error}.
+ */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -63,11 +75,32 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.NOT_FOUND, "Not found", ex.getMessage(), request);
     }
 
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ResponseEntity<ProblemDetail> handleNoResourceFound(Exception ex, HttpServletRequest request) {
+        String detail = "No resource found for path " + request.getRequestURI();
+        return problem(HttpStatus.NOT_FOUND, "Not found", detail, request);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetail> handleUnexpected(Exception ex, HttpServletRequest request) {
+        if (ex instanceof ErrorResponse errorResponse) {
+            return problem(errorResponse, request);
+        }
         log.error("Unhandled exception while processing {} {}", request.getMethod(), request.getRequestURI(), ex);
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error",
                 "An unexpected error occurred", request);
+    }
+
+    private static ResponseEntity<ProblemDetail> problem(ErrorResponse errorResponse, HttpServletRequest request) {
+        HttpStatusCode status = errorResponse.getStatusCode();
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(status).headers(errorResponse.getHeaders());
+        if (errorResponse instanceof HttpMediaTypeNotAcceptableException) {
+            // no media type is acceptable for the client, so a ProblemDetail body cannot be rendered
+            return builder.build();
+        }
+        ProblemDetail body = errorResponse.getBody();
+        body.setInstance(URI.create(request.getRequestURI()));
+        return builder.body(body);
     }
 
     private static ResponseEntity<ProblemDetail> problem(HttpStatusCode status, String title, String detail,

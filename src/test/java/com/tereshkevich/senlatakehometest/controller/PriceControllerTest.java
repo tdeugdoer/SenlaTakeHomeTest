@@ -1,10 +1,13 @@
 package com.tereshkevich.senlatakehometest.controller;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,9 +19,14 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import com.tereshkevich.senlatakehometest.dto.AveragePriceResponse;
 import com.tereshkevich.senlatakehometest.dto.PricePageResponse;
@@ -31,6 +39,7 @@ import com.tereshkevich.senlatakehometest.exception.PriceNotFoundException;
 import com.tereshkevich.senlatakehometest.service.PriceService;
 
 @WebMvcTest(PriceController.class)
+@Import(PriceControllerTest.EchoController.class)
 class PriceControllerTest {
 
     private static final Instant FROM = Instant.parse("2026-09-01T00:00:00Z");
@@ -74,6 +83,23 @@ class PriceControllerTest {
                 .andExpect(jsonPath("$.averagePrice").value("610.12345678"));
 
         verify(priceService).getAverage(FROM, TO);
+    }
+
+    @Test
+    void pricesAreSerializedAsPlainStringsWithoutScientificNotation() throws Exception {
+        given(priceService.getLatest()).willReturn(new PriceResponse(
+                "BNBUSDT", new BigDecimal("0.00000001"), Instant.parse("2026-09-30T12:00:00Z")));
+        given(priceService.getAverage(FROM, TO)).willReturn(new AveragePriceResponse(new BigDecimal("0.00000001")));
+
+        mockMvc.perform(get("/api/v1/prices/latest"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.price").value("0.00000001"));
+
+        mockMvc.perform(get("/api/v1/prices/average")
+                        .param("from", FROM_PARAM)
+                        .param("to", TO_PARAM))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.averagePrice").value("0.00000001"));
     }
 
     @Test
@@ -315,5 +341,57 @@ class PriceControllerTest {
                 .andExpect(jsonPath("$.title").value("Not found"))
                 .andExpect(jsonPath("$.detail").value("Not enough data to calculate trend for symbol BNBUSDT"))
                 .andExpect(jsonPath("$.instance").value("/api/v1/prices/trend"));
+    }
+
+    @Test
+    void unknownPathReturns404ProblemDetail() throws Exception {
+        mockMvc.perform(get("/api/v1/prices/unknown"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.title").value("Not found"))
+                .andExpect(jsonPath("$.instance").value("/api/v1/prices/unknown"));
+    }
+
+    // --------------------------------------------------- framework HTTP errors
+
+    @Test
+    void unsupportedMethodReturns405ProblemDetail() throws Exception {
+        mockMvc.perform(post("/api/v1/prices/latest"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", containsString("GET")))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(405))
+                .andExpect(jsonPath("$.instance").value("/api/v1/prices/latest"));
+    }
+
+    @Test
+    void unsupportedMediaTypeReturns415ProblemDetail() throws Exception {
+        mockMvc.perform(post("/api/v1/test/echo")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("hello"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(415))
+                .andExpect(jsonPath("$.instance").value("/api/v1/test/echo"));
+    }
+
+    @Test
+    void unacceptableAcceptHeaderReturns406() throws Exception {
+        given(priceService.getLatest()).willReturn(new PriceResponse(
+                "BNBUSDT", new BigDecimal("612.34500000"), Instant.parse("2026-09-30T12:00:00Z")));
+
+        mockMvc.perform(get("/api/v1/prices/latest").accept(MediaType.APPLICATION_XML))
+                .andExpect(status().isNotAcceptable());
+    }
+
+    @RestController
+    @RequestMapping("/api/v1/test")
+    static class EchoController {
+
+        @PostMapping(path = "/echo", consumes = MediaType.APPLICATION_JSON_VALUE)
+        String echo(@RequestBody String body) {
+            return body;
+        }
     }
 }

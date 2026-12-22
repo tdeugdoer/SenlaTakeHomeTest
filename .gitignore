@@ -41,3 +41,8 @@ out/
 AGENTS.md
 opencode.json
 opencode.jsonc
+
+### Local environment ###
+.env
+.env.*
+!.env.example

@@ -36,6 +36,7 @@ class BinanceClientTest {
     private static final Clock FIXED_CLOCK = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
     private static final Duration DEFAULT_BACKOFF = Duration.ofMillis(500);
     private static final Duration DEFAULT_MAX_RETRY_AFTER = Duration.ofSeconds(10);
+    private static final Duration DEFAULT_MAX_RETRY_BACKOFF = Duration.ofSeconds(10);
     private static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(2);
 
     private WireMockServer wireMock;
@@ -115,6 +116,22 @@ class BinanceClientTest {
 
         assertThat(sleeps).containsExactly(Duration.ofMillis(500), Duration.ofMillis(1000));
         verifyRequestCount(3);
+    }
+
+    @Test
+    void fetchAvgPriceCapsExponentialBackoffByMaxRetryBackoff() {
+        wireMock.stubFor(get(urlPathEqualTo(AVG_PRICE_PATH))
+                .willReturn(aResponse().withStatus(503).withBody("service unavailable")));
+
+        BinanceClient client = createClient(4, DEFAULT_BACKOFF, DEFAULT_MAX_RETRY_AFTER,
+                Duration.ofSeconds(1), DEFAULT_READ_TIMEOUT);
+
+        assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
+                .isInstanceOf(BinanceClientException.class);
+
+        assertThat(sleeps).containsExactly(
+                Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(1));
+        verifyRequestCount(4);
     }
 
     // ------------------------------------------------------------- 429 handling
@@ -271,7 +288,8 @@ class BinanceClientTest {
                 .willReturn(jsonResponse(200, "{\"mins\":5,\"price\":\"612.34500000\"}")
                         .withFixedDelay(1500)));
 
-        BinanceClient client = createClient(1, DEFAULT_BACKOFF, DEFAULT_MAX_RETRY_AFTER, Duration.ofMillis(250));
+        BinanceClient client = createClient(1, DEFAULT_BACKOFF, DEFAULT_MAX_RETRY_AFTER,
+                DEFAULT_MAX_RETRY_BACKOFF, Duration.ofMillis(250));
 
         assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
                 .isInstanceOf(BinanceClientException.class)
@@ -290,10 +308,12 @@ class BinanceClientTest {
     // ------------------------------------------------------------------ helpers
 
     private BinanceClient defaultClient() {
-        return createClient(3, DEFAULT_BACKOFF, DEFAULT_MAX_RETRY_AFTER, DEFAULT_READ_TIMEOUT);
+        return createClient(3, DEFAULT_BACKOFF, DEFAULT_MAX_RETRY_AFTER, DEFAULT_MAX_RETRY_BACKOFF,
+                DEFAULT_READ_TIMEOUT);
     }
 
-    private BinanceClient createClient(int maxAttempts, Duration backoff, Duration maxRetryAfter, Duration readTimeout) {
+    private BinanceClient createClient(int maxAttempts, Duration backoff, Duration maxRetryAfter,
+                                       Duration maxRetryBackoff, Duration readTimeout) {
         BinanceProperties properties = new BinanceProperties(
                 Duration.ofSeconds(30),
                 SYMBOL,
@@ -304,6 +324,7 @@ class BinanceClientTest {
                         readTimeout,
                         maxAttempts,
                         backoff,
+                        maxRetryBackoff,
                         maxRetryAfter));
         return new BinanceClient(new BinanceClientConfig().binanceRestClient(properties),
                 properties, recordingSleeper, FIXED_CLOCK);

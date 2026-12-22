@@ -2,9 +2,9 @@ package com.tereshkevich.senlatakehometest.dto;
 
 import java.math.BigDecimal;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
+import tools.jackson.databind.annotation.JsonSerialize;
 
 public record AveragePriceResponse(
-        @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal averagePrice
+        @JsonSerialize(using = PlainBigDecimalSerializer.class) BigDecimal averagePrice
 ) {
 }

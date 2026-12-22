@@ -39,7 +39,7 @@ public class BinancePriceScheduler {
             log.info("Saved Binance average price for {}: {} (fetchedAt={})",
                     symbol, price, saved.getFetchedAt());
         } catch (Exception ex) {
-            log.error("Failed to poll Binance average price for {}: {}", symbol, ex.getMessage());
+            log.error("Failed to poll Binance average price for {}", symbol, ex);
         }
     }
 }

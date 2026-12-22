@@ -41,10 +41,16 @@ class RetryAfterParserTest {
     }
 
     @Test
-    void handlesOverflowingSecondsValue() {
-        assertThat(RetryAfterParser.parse("99999999999999999999999999", NOW, MAX)).contains(MAX);
-        assertThat(RetryAfterParser.parse("99999999999999999999999999", NOW, null))
-                .contains(Duration.ofDays(365));
+    void returnsEmptyForOverflowingSecondsValue() {
+        assertThat(RetryAfterParser.parse("99999999999999999999999999", NOW, MAX)).isEmpty();
+        assertThat(RetryAfterParser.parse("99999999999999999999999999", NOW, null)).isEmpty();
+    }
+
+    @Test
+    void rejectsUnicodeDigits() {
+        // Character::isDigit принял бы Unicode-цифры, мы принимаем только ASCII '0'..'9'.
+        assertThat(RetryAfterParser.parse("\u0661\u0662", NOW, MAX)).isEmpty(); // арабско-индицкие 1, 2
+        assertThat(RetryAfterParser.parse("\uFF10\uFF11", NOW, MAX)).isEmpty(); // full-width 0, 1
     }
 
     @Test

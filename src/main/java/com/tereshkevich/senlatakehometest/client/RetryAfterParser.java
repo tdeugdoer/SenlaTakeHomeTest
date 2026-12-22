@@ -44,14 +44,15 @@ public final class RetryAfterParser {
     }
 
     private static Optional<Duration> parseSeconds(String value) {
-        if (!value.chars().allMatch(Character::isDigit)) {
+        // Только ASCII-цифры: Unicode-цифры (например, арабско-индицкие) не принимаются.
+        if (value.isEmpty() || !value.chars().allMatch(ch -> ch >= '0' && ch <= '9')) {
             return Optional.empty();
         }
         try {
             return Optional.of(Duration.ofSeconds(Long.parseLong(value)));
         } catch (NumberFormatException ex) {
-            // overflow: the server asked to wait longer than we can represent, treat as "very long"
-            return Optional.of(Duration.ofDays(365));
+            // Переполнение: сервер просит подождать дольше, чем можно представить — считаем нераспознанным.
+            return Optional.empty();
         }
     }
 

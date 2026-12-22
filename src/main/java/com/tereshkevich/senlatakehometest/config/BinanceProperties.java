@@ -24,6 +24,7 @@ public record BinanceProperties(
             @DefaultValue("PT5S") Duration readTimeout,
             @DefaultValue("3") int maxAttempts,
             @DefaultValue("PT0.5S") Duration retryBackoff,
+            @DefaultValue("PT10S") Duration maxRetryBackoff,
             @DefaultValue("PT10S") Duration maxRetryAfter
     ) {
     }

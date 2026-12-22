@@ -52,6 +52,7 @@ class BinancePriceSchedulerTest {
                         Duration.ofSeconds(5),
                         3,
                         Duration.ofMillis(500),
+                        Duration.ofSeconds(10),
                         Duration.ofSeconds(10)));
         scheduler = new BinancePriceScheduler(binanceClient, priceService, properties);
     }
@@ -113,6 +114,7 @@ class BinancePriceSchedulerTest {
                         Duration.ofSeconds(5),
                         3,
                         Duration.ofMillis(500),
+                        Duration.ofSeconds(10),
                         Duration.ofSeconds(10)));
         BinancePriceScheduler customScheduler =
                 new BinancePriceScheduler(binanceClient, priceService, properties);

@@ -142,6 +142,10 @@ public class PriceService {
             throw new InvalidRequestException(
                     "Parameter 'size' must be between 1 and " + MAX_PAGE_SIZE);
         }
+        if ((long) page * size > Integer.MAX_VALUE) {
+            throw new InvalidRequestException(
+                    "Parameter 'page' multiplied by 'size' must not exceed " + Integer.MAX_VALUE);
+        }
     }
 
     private static boolean isSameRecord(Price first, Price second) {

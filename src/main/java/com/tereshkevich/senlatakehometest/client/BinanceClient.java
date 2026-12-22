@@ -47,22 +47,28 @@ public class BinanceClient {
         BinanceProperties.Client clientProperties = properties.client();
         int maxAttempts = Math.max(1, clientProperties.maxAttempts());
 
-        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+        for (int attempt = 1; attempt < maxAttempts; attempt++) {
             try {
                 return requestAvgPrice(symbol);
             } catch (BinanceClientException ex) {
-                if (!ex.isRetryable() || attempt == maxAttempts) {
-                    log.error("Binance avgPrice request for symbol {} failed after {} attempt(s): {}",
-                            symbol, attempt, ex.getMessage());
+                if (!ex.isRetryable()) {
+                    log.error("Binance avgPrice request for symbol {} failed: {}", symbol, ex.getMessage(), ex);
                     throw ex;
                 }
                 Duration delay = resolveDelay(ex, clientProperties, attempt);
                 log.warn("Binance avgPrice request for symbol {} failed on attempt {}/{}: {}. Retrying after {}",
-                        symbol, attempt, maxAttempts, ex.getMessage(), delay);
+                        symbol, attempt, maxAttempts, ex.getMessage(), delay, ex);
                 sleep(delay);
             }
         }
-        throw new BinanceClientException("Binance avgPrice request for symbol " + symbol + " failed");
+        // Финальная попытка: без повторов, исключение пробрасывается планировщику.
+        try {
+            return requestAvgPrice(symbol);
+        } catch (BinanceClientException ex) {
+            log.error("Binance avgPrice request for symbol {} failed after {} attempt(s): {}", symbol, maxAttempts,
+                    ex.getMessage(), ex);
+            throw ex;
+        }
     }
 
     private BigDecimal requestAvgPrice(String symbol) {
@@ -123,8 +129,15 @@ public class BinanceClient {
             }
             return ex.getRetryAfter();
         }
+        Duration retryBackoff = clientProperties.retryBackoff();
+        Duration maxRetryBackoff = clientProperties.maxRetryBackoff();
         int shift = Math.min(attempt - 1, MAX_BACKOFF_SHIFT);
-        return clientProperties.retryBackoff().multipliedBy(1L << shift);
+        Duration delay = retryBackoff.multipliedBy(1L << shift);
+        // Защитно: null, нулевой или отрицательный maxRetryBackoff означают "без ограничения".
+        if (maxRetryBackoff != null && maxRetryBackoff.isPositive() && delay.compareTo(maxRetryBackoff) > 0) {
+            return maxRetryBackoff;
+        }
+        return delay;
     }
 
     private void sleep(Duration delay) {

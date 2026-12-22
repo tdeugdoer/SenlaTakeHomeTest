@@ -31,4 +31,5 @@ binance:
     read-timeout: PT5S
     max-attempts: 3
     retry-backoff: PT0.5S
+    max-retry-backoff: PT10S
     max-retry-after: PT10S
