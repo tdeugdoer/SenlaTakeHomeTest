@@ -2,8 +2,6 @@ package com.tereshkevich.senlatakehometest.controller;
 
 import java.net.URI;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
@@ -24,6 +22,7 @@ import com.tereshkevich.senlatakehometest.exception.PriceNotFoundException;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Translates application and framework exceptions into RFC 9457 {@link ProblemDetail} responses.
@@ -33,10 +32,9 @@ import jakarta.validation.ConstraintViolationException;
  * {@link ErrorResponse} and are rendered with their own status instead of falling through to 500.
  * Only genuinely unexpected exceptions produce {@code 500 Internal Server Error}.
  */
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
-    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(InvalidRequestException.class)
     public ResponseEntity<ProblemDetail> handleInvalidRequest(InvalidRequestException ex,

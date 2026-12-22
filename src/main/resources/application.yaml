@@ -20,6 +20,12 @@ spring:
     change-log: classpath:db/changelog/db.changelog-master.yaml
     enabled: true
 
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
 binance:
   poll-interval: ${BINANCE_POLL_INTERVAL:PT30S}
   symbol: ${BINANCE_SYMBOL:BNBUSDT}

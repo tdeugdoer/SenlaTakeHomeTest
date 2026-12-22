@@ -10,20 +10,26 @@ PostgreSQL и предоставляет доступ к ним через REST 
 - Spring Boot (Core, MVC, Data JPA, Validation, Scheduling)
 - PostgreSQL
 - Liquibase
+- Lombok (`@Slf4j`, `@RequiredArgsConstructor`, `@Getter`)
+- MapStruct (маппинг сущностей в DTO)
+- springdoc-openapi (Swagger UI, OpenAPI 3)
 - JUnit 5, Mockito, Testcontainers, WireMock
 - Docker, Docker Compose
 - Gradle, Git
 
 ## Архитектура
 
-- `controller` — REST-контроллеры и валидация входных параметров
+- `controller` — REST-контроллеры, валидация входных параметров, обработка ошибок (`ProblemDetail`)
 - `service` — бизнес-логика: среднее значение, пагинация, тренд
+- `mapper` — MapStruct-маппер `PriceMapper` (сущность `Price` → DTO)
 - `client` — HTTP-клиент для Binance (`/api/v3/avgPrice`)
+- `config` — свойства (`BinanceProperties`), `RestClient` (`BinanceClientConfig`), общие бины (`AppConfig`), OpenAPI (`OpenApiConfig`)
 - `scheduler` — периодический опрос Binance (`@Scheduled`)
-- `repository` — доступ к данным (Spring Data JPA)
+- `repository` — доступ к данным (Spring Data JPA); агрегаты считаются запросами `sum` и `count` без проекций
 - `entity` / `dto` — сущности БД и модели ответов API
 
 Цена хранится в `BigDecimal`, время получения — в `Instant` (UTC).
+Логирование ведётся через SLF4J с Lombok `@Slf4j`.
 
 ## Запуск
 
@@ -170,6 +176,83 @@ GET /api/v1/prices/trend?from=2026-09-01T00:00:00Z&to=2026-09-30T23:59:59Z
 Если в интервале нет данных или записей недостаточно для расчёта (например,
 всего одна запись), возвращается `404 Not Found` с описанием ошибки.
 
+## Документация API (Swagger UI)
+
+После запуска сервиса доступны:
+
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
+- OpenAPI-спецификация (JSON): `http://localhost:8080/v3/api-docs`
+
+Спецификация генерируется springdoc-openapi из аннотаций `@Tag`, `@Operation`,
+`@Parameter` и `@Schema`; эндпоинты документирования описаны в `OpenApiConfig`.
+
+## Конфигурация и отказоустойчивость
+
+### `BinanceClientConfig`
+
+Создаёт бин `RestClient` для обращений к Binance:
+
+- `JdkClientHttpRequestFactory` поверх `java.net.http.HttpClient` с `connectTimeout`
+  и `readTimeout` из `binance.client.*` — зависший запрос не блокирует поток
+  планировщика;
+- принудительный HTTP/1.1 (не требуется HTTP/2-апгрейд);
+- `baseUrl` нормализуется (убирается завершающий `/`), поэтому путь
+  `/api/v3/avgPrice` корректно склеивается с `BINANCE_BASE_URL`, в том числе с
+  URL WireMock в тестах.
+
+### `AppConfig`
+
+Инфраструктурные бины, не привязанные к конкретной интеграции:
+
+- `Clock` — `Clock.systemUTC()`, единый источник времени для `fetchedAt`;
+  в тестах подменяется фиксированным `Clock`;
+- `Sleeper` — абстракция над `Thread.sleep`, чтобы retry-backoff тестировался
+  без реальных задержек;
+- `binancePollInterval` — `Duration` из `BinanceProperties.pollInterval()`.
+  Планировщик использует `@Scheduled(fixedDelayString = "#{@binancePollInterval.toMillis()}")`,
+  то есть значение берётся из уже внедрённых типизированных properties, а не из
+  повторно указанного ключа свойства в аннотации. Формат `BINANCE_POLL_INTERVAL`
+  по-прежнему ISO-8601 (`PT30S`), поддержка обеспечивается биндингом `Duration`.
+
+### Ретраи
+
+Ретраи реализованы явно в `BinanceClient` (`fetchAvgPrice`):
+
+- число попыток — `binance.client.max-attempts` (по умолчанию 3);
+- повторяются только временные ошибки: сеть/таймаут
+  (`ResourceAccessException`), `429 Too Many Requests` и `5xx`;
+  `4xx` (кроме 429), пустой или некорректный ответ не повторяются;
+- задержка перед повтором — экспоненциальный backoff от
+  `binance.client.retry-backoff` (`PT0.5S`, `PT1S`, ...), ограниченный
+  `binance.client.max-retry-backoff` (`PT10S`);
+- для `429` приоритет у заголовка `Retry-After` (секунды или HTTP-date),
+  значение ограничивается `binance.client.max-retry-after` (`PT10S`);
+- после исчерпания попыток исключение логируется и пробрасывается
+  планировщику, который его перехватывает: планировщик не останавливается,
+  запись в БД не создаётся.
+
+Circuit breaker в сервисе **не используется**: при одном опросе в 30 секунд и
+трёх попытках с ограниченным backoff отдельный размыкатель не даёт выигрыша, а
+планировщик и так изолирует сбои Binance (ошибка не роняет поток и не влияет на
+REST API). При необходимости его можно добавить декларативно, без ручного кода:
+
+- **Resilience4j** (starter для соответствующей версии Spring Boot +
+  `spring-boot-starter-aop`): аннотации
+  `@CircuitBreaker(name = "binance")`, `@Retry(name = "binance")`,
+  `@RateLimiter` на методе клиента; параметры (`slidingWindowSize`,
+  `failureRateThreshold`, `waitDurationInOpenState`, `maxAttempts`,
+  `waitDuration`) задаются в `application.yaml`, fallback — через `@Recover`
+  или `fallbackMethod`;
+- **Spring Retry**: `@EnableRetry` + `@Retryable(retryFor = ..., backoff = @Backoff(...))`
+  и `@Recover` для исчерпания попыток (без circuit breaker, но с декларативными
+  ретраями);
+- **Spring Cloud Circuit Breaker** (абстракция над Resilience4j) — для
+  программного или конфигурационного подключения размыкателя.
+
+В текущей реализации выбран явный цикл ретраев: он не тянет лишних зависимостей,
+позволяет учитывать `Retry-After` и легко проверяется unit- и
+интеграционными тестами (WireMock + подменяемый `Sleeper`).
+
 ## Обработка ошибок
 
 - Ошибка обращения к Binance (сеть, таймаут, `429 Too Many Requests`,
@@ -188,9 +271,10 @@ GET /api/v1/prices/trend?from=2026-09-01T00:00:00Z&to=2026-09-30T23:59:59Z
 
 ## Тесты
 
-- Unit-тесты (JUnit 5, Mockito) — бизнес-логика: средняя цена, тренд, пагинация.
+- Unit-тесты (JUnit 5, Mockito) — бизнес-логика: средняя цена, тренд, пагинация,
+  маппинг MapStruct, планировщик, клиент Binance, разбор `Retry-After`.
 - Интеграционные тесты (Testcontainers, WireMock) — контроллеры, JPA, Liquibase,
-  взаимодействие с Binance.
+  взаимодействие с Binance, OpenAPI/Swagger UI.
 
 Запуск:
 

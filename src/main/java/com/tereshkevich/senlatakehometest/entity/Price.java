@@ -10,8 +10,14 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
 @Entity
 @Table(name = "prices")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Price {
 
     @Id
@@ -27,29 +33,9 @@ public class Price {
     @Column(name = "fetched_at", nullable = false)
     private Instant fetchedAt;
 
-    protected Price() {
-        // for JPA
-    }
-
     public Price(String symbol, BigDecimal price, Instant fetchedAt) {
         this.symbol = symbol;
         this.price = price;
         this.fetchedAt = fetchedAt;
-    }
-
-    public Long getId() {
-        return id;
-    }
-
-    public String getSymbol() {
-        return symbol;
-    }
-
-    public BigDecimal getPrice() {
-        return price;
-    }
-
-    public Instant getFetchedAt() {
-        return fetchedAt;
     }
 }

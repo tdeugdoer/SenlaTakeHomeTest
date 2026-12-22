@@ -2,8 +2,6 @@ package com.tereshkevich.senlatakehometest.scheduler;
 
 import java.math.BigDecimal;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -13,24 +11,25 @@ import com.tereshkevich.senlatakehometest.config.BinanceProperties;
 import com.tereshkevich.senlatakehometest.entity.Price;
 import com.tereshkevich.senlatakehometest.service.PriceService;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
 @Component
+@RequiredArgsConstructor
 @ConditionalOnProperty(prefix = "binance.scheduler", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class BinancePriceScheduler {
-
-    private static final Logger log = LoggerFactory.getLogger(BinancePriceScheduler.class);
 
     private final BinanceClient binanceClient;
     private final PriceService priceService;
     private final BinanceProperties properties;
 
-    public BinancePriceScheduler(BinanceClient binanceClient, PriceService priceService,
-                                 BinanceProperties properties) {
-        this.binanceClient = binanceClient;
-        this.priceService = priceService;
-        this.properties = properties;
-    }
-
-    @Scheduled(fixedDelayString = "${binance.poll-interval}")
+    /**
+     * Polls Binance on a fixed delay. The delay is taken from the already bound
+     * {@link BinanceProperties#pollInterval()} (exposed as the {@code binancePollInterval} bean
+     * by {@code AppConfig}) instead of a raw property placeholder in the annotation.
+     */
+    @Scheduled(fixedDelayString = "#{@binancePollInterval.toMillis()}")
     public void poll() {
         String symbol = properties.symbol();
         try {

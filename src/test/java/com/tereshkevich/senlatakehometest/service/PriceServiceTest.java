@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -21,6 +21,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -39,8 +40,8 @@ import com.tereshkevich.senlatakehometest.entity.Price;
 import com.tereshkevich.senlatakehometest.exception.InsufficientDataException;
 import com.tereshkevich.senlatakehometest.exception.InvalidRequestException;
 import com.tereshkevich.senlatakehometest.exception.PriceNotFoundException;
+import com.tereshkevich.senlatakehometest.mapper.PriceMapper;
 import com.tereshkevich.senlatakehometest.repository.PriceRepository;
-import com.tereshkevich.senlatakehometest.repository.PriceStatsProjection;
 
 @ExtendWith(MockitoExtension.class)
 class PriceServiceTest {
@@ -52,6 +53,8 @@ class PriceServiceTest {
 
     @Mock
     private PriceRepository priceRepository;
+
+    private final PriceMapper priceMapper = Mappers.getMapper(PriceMapper.class);
 
     private PriceService priceService;
 
@@ -70,7 +73,7 @@ class PriceServiceTest {
                         Duration.ofSeconds(10),
                         Duration.ofSeconds(10)));
         Clock clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
-        priceService = new PriceService(priceRepository, properties, clock);
+        priceService = new PriceService(priceRepository, properties, clock, priceMapper);
     }
 
     // ---------------------------------------------------------------- average
@@ -84,7 +87,8 @@ class PriceServiceTest {
         // 1220.24691357 / 2 = 610.123456785 -> HALF_UP to scale 8 -> 610.12345679
         assertThat(response.averagePrice().toPlainString()).isEqualTo("610.12345679");
         assertThat(response.averagePrice().scale()).isEqualTo(8);
-        verify(priceRepository).aggregate(SYMBOL, FROM, TO);
+        verify(priceRepository).countBySymbolAndFetchedAtBetween(SYMBOL, FROM, TO);
+        verify(priceRepository).sumPrice(SYMBOL, FROM, TO);
     }
 
     @Test
@@ -99,29 +103,18 @@ class PriceServiceTest {
 
     @Test
     void getAverageWithZeroCountThrowsPriceNotFound() {
-        PriceStatsProjection stats = mock(PriceStatsProjection.class);
-        when(stats.getTotalCount()).thenReturn(0L);
-        when(priceRepository.aggregate(SYMBOL, FROM, TO)).thenReturn(stats);
+        when(priceRepository.countBySymbolAndFetchedAtBetween(SYMBOL, FROM, TO)).thenReturn(0L);
 
         assertThatThrownBy(() -> priceService.getAverage(FROM, TO))
                 .isInstanceOf(PriceNotFoundException.class)
                 .hasMessageContaining(SYMBOL);
+        verify(priceRepository, never()).sumPrice(any(), any(), any());
     }
 
     @Test
-    void getAverageWithNullProjectionThrowsPriceNotFound() {
-        when(priceRepository.aggregate(SYMBOL, FROM, TO)).thenReturn(null);
-
-        assertThatThrownBy(() -> priceService.getAverage(FROM, TO))
-                .isInstanceOf(PriceNotFoundException.class);
-    }
-
-    @Test
-    void getAverageWithNullTotalThrowsPriceNotFound() {
-        PriceStatsProjection stats = mock(PriceStatsProjection.class);
-        when(stats.getTotalCount()).thenReturn(1L);
-        when(stats.getTotal()).thenReturn(null);
-        when(priceRepository.aggregate(SYMBOL, FROM, TO)).thenReturn(stats);
+    void getAverageWithNullSumThrowsPriceNotFound() {
+        when(priceRepository.countBySymbolAndFetchedAtBetween(SYMBOL, FROM, TO)).thenReturn(1L);
+        when(priceRepository.sumPrice(SYMBOL, FROM, TO)).thenReturn(null);
 
         assertThatThrownBy(() -> priceService.getAverage(FROM, TO))
                 .isInstanceOf(PriceNotFoundException.class);
@@ -138,15 +131,14 @@ class PriceServiceTest {
 
     @Test
     void getAverageAcceptsEqualFromAndTo() {
-        PriceStatsProjection stats = mock(PriceStatsProjection.class);
-        when(stats.getTotal()).thenReturn(new BigDecimal("100.00000000"));
-        when(stats.getTotalCount()).thenReturn(1L);
-        when(priceRepository.aggregate(SYMBOL, FROM, FROM)).thenReturn(stats);
+        when(priceRepository.countBySymbolAndFetchedAtBetween(SYMBOL, FROM, FROM)).thenReturn(1L);
+        when(priceRepository.sumPrice(SYMBOL, FROM, FROM)).thenReturn(new BigDecimal("100.00000000"));
 
         AveragePriceResponse response = priceService.getAverage(FROM, FROM);
 
         assertThat(response.averagePrice().toPlainString()).isEqualTo("100.00000000");
-        verify(priceRepository).aggregate(SYMBOL, FROM, FROM);
+        verify(priceRepository).countBySymbolAndFetchedAtBetween(SYMBOL, FROM, FROM);
+        verify(priceRepository).sumPrice(SYMBOL, FROM, FROM);
     }
 
     // -------------------------------------------------------------- pagination
@@ -419,10 +411,8 @@ class PriceServiceTest {
     }
 
     private void stubAggregate(String total, long count) {
-        PriceStatsProjection stats = mock(PriceStatsProjection.class);
-        when(stats.getTotal()).thenReturn(new BigDecimal(total));
-        when(stats.getTotalCount()).thenReturn(count);
-        when(priceRepository.aggregate(SYMBOL, FROM, TO)).thenReturn(stats);
+        when(priceRepository.countBySymbolAndFetchedAtBetween(SYMBOL, FROM, TO)).thenReturn(count);
+        when(priceRepository.sumPrice(SYMBOL, FROM, TO)).thenReturn(new BigDecimal(total));
     }
 
     private void stubTrend(Price earliest, Price latest) {

@@ -4,8 +4,6 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -15,13 +13,16 @@ import org.springframework.web.client.RestClientResponseException;
 
 import com.tereshkevich.senlatakehometest.config.BinanceProperties;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
 /**
  * HTTP client for Binance {@code /api/v3/avgPrice} with timeouts and bounded retries.
  */
+@Slf4j
 @Component
+@RequiredArgsConstructor
 public class BinanceClient {
-
-    private static final Logger log = LoggerFactory.getLogger(BinanceClient.class);
 
     private static final String AVG_PRICE_PATH = "/api/v3/avgPrice";
     private static final int MAX_BACKOFF_SHIFT = 30;
@@ -31,13 +32,6 @@ public class BinanceClient {
     private final BinanceProperties properties;
     private final Sleeper sleeper;
     private final Clock clock;
-
-    public BinanceClient(RestClient binanceRestClient, BinanceProperties properties, Sleeper sleeper, Clock clock) {
-        this.restClient = binanceRestClient;
-        this.properties = properties;
-        this.sleeper = sleeper;
-        this.clock = clock;
-    }
 
     /**
      * Requests the current average price for the given symbol.

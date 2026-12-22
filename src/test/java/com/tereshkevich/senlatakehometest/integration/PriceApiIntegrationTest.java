@@ -116,6 +116,27 @@ class PriceApiIntegrationTest {
         assertThat(symbolIndexColumns).containsExactly("symbol", "fetched_at");
     }
 
+    // --------------------------------------------------------- openapi / swagger
+
+    @Test
+    void openApiDocsExposeAllPriceEndpoints() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.info.title").value("Senla Binance Price Service"))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/latest'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/average'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get").exists());
+    }
+
+    @Test
+    void swaggerUiIsServed() throws Exception {
+        mockMvc.perform(get("/swagger-ui/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Swagger UI")));
+    }
+
     // ------------------------------------------------------------------ latest
 
     @Test

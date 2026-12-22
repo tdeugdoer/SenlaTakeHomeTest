@@ -6,7 +6,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.Objects;
 
 import org.springframework.data.domain.Page;
@@ -26,10 +25,13 @@ import com.tereshkevich.senlatakehometest.entity.Price;
 import com.tereshkevich.senlatakehometest.exception.InsufficientDataException;
 import com.tereshkevich.senlatakehometest.exception.InvalidRequestException;
 import com.tereshkevich.senlatakehometest.exception.PriceNotFoundException;
+import com.tereshkevich.senlatakehometest.mapper.PriceMapper;
 import com.tereshkevich.senlatakehometest.repository.PriceRepository;
-import com.tereshkevich.senlatakehometest.repository.PriceStatsProjection;
+
+import lombok.RequiredArgsConstructor;
 
 @Service
+@RequiredArgsConstructor
 public class PriceService {
 
     static final int AVERAGE_SCALE = 8;
@@ -38,12 +40,7 @@ public class PriceService {
     private final PriceRepository priceRepository;
     private final BinanceProperties properties;
     private final Clock clock;
-
-    public PriceService(PriceRepository priceRepository, BinanceProperties properties, Clock clock) {
-        this.priceRepository = priceRepository;
-        this.properties = properties;
-        this.clock = clock;
-    }
+    private final PriceMapper priceMapper;
 
     @Transactional(readOnly = true)
     public PriceResponse getLatest() {
@@ -51,7 +48,7 @@ public class PriceService {
         Price price = priceRepository.findFirstBySymbolOrderByFetchedAtDescIdDesc(symbol)
                 .orElseThrow(() -> new PriceNotFoundException(
                         "No price data found for symbol " + symbol));
-        return toPriceResponse(price);
+        return priceMapper.toPriceResponse(price);
     }
 
     @Transactional(readOnly = true)
@@ -59,14 +56,18 @@ public class PriceService {
         validatePeriod(from, to);
         String symbol = properties.symbol();
 
-        PriceStatsProjection stats = priceRepository.aggregate(symbol, from, to);
-        if (stats == null || stats.getTotalCount() == 0 || stats.getTotal() == null) {
+        long count = priceRepository.countBySymbolAndFetchedAtBetween(symbol, from, to);
+        if (count == 0) {
             throw new PriceNotFoundException(
                     "No price data found for symbol " + symbol + " in the requested period");
         }
-        BigDecimal average = stats.getTotal()
-                .divide(BigDecimal.valueOf(stats.getTotalCount()), AVERAGE_SCALE, RoundingMode.HALF_UP);
-        return new AveragePriceResponse(average);
+        BigDecimal total = priceRepository.sumPrice(symbol, from, to);
+        if (total == null) {
+            throw new PriceNotFoundException(
+                    "No price data found for symbol " + symbol + " in the requested period");
+        }
+        BigDecimal average = total.divide(BigDecimal.valueOf(count), AVERAGE_SCALE, RoundingMode.HALF_UP);
+        return priceMapper.toAveragePriceResponse(average);
     }
 
     @Transactional(readOnly = true)
@@ -78,10 +79,7 @@ public class PriceService {
         Pageable pageable = PageRequest.of(page, size,
                 Sort.by(Sort.Order.desc("fetchedAt"), Sort.Order.desc("id")));
         Page<Price> result = priceRepository.findBySymbolAndFetchedAtBetween(symbol, from, to, pageable);
-        List<PriceResponse> items = result.getContent().stream()
-                .map(PriceService::toPriceResponse)
-                .toList();
-        return new PricePageResponse(items, page, size, result.getTotalElements(), result.hasNext());
+        return priceMapper.toPageResponse(result);
     }
 
     @Transactional(readOnly = true)
@@ -112,6 +110,7 @@ public class PriceService {
             trend = Trend.FLAT;
         }
 
+        // TrendResponse is a computed value (direction + UTC dates), not a direct entity mapping.
         LocalDate startDate = earliest.getFetchedAt().atZone(ZoneOffset.UTC).toLocalDate();
         LocalDate endDate = latest.getFetchedAt().atZone(ZoneOffset.UTC).toLocalDate();
         return new TrendResponse(symbol, startDate, endDate, trend);
@@ -153,9 +152,5 @@ public class PriceService {
             return true;
         }
         return first.getId() != null && first.getId().equals(second.getId());
-    }
-
-    private static PriceResponse toPriceResponse(Price price) {
-        return new PriceResponse(price.getSymbol(), price.getPrice(), price.getFetchedAt());
     }
 }
