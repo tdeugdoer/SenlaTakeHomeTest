@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: SenlaTakeHomeTest
+  jackson:
+    write:
+      write-bigdecimal-as-plain: true
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/senla}
     username: ${DB_USERNAME:senla}

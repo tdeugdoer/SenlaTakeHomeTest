@@ -21,12 +21,18 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.retry.RetryOperations;
+import org.springframework.retry.backoff.Sleeper;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.support.RestClientAdapter;
+import org.springframework.web.service.invoker.HttpServiceProxyFactory;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import com.tereshkevich.senlatakehometest.config.BinanceClientConfig;
 import com.tereshkevich.senlatakehometest.config.BinanceProperties;
+import com.tereshkevich.senlatakehometest.config.BinanceRetryConfig;
 
 class BinanceClientTest {
 
@@ -40,7 +46,7 @@ class BinanceClientTest {
     private static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(2);
 
     private WireMockServer wireMock;
-    private final List<Duration> sleeps = new ArrayList<>();
+    private final List<Long> sleeps = new ArrayList<>();
     private final Sleeper recordingSleeper = sleeps::add;
 
     @BeforeEach
@@ -97,7 +103,7 @@ class BinanceClientTest {
         BigDecimal price = defaultClient().fetchAvgPrice(SYMBOL);
 
         assertThat(price).isEqualTo(new BigDecimal("612.34500000"));
-        assertThat(sleeps).containsExactly(Duration.ofMillis(500));
+        assertThat(sleeps).containsExactly(500L);
         verifyRequestCount(2);
     }
 
@@ -114,7 +120,7 @@ class BinanceClientTest {
                     assertThat(clientEx.getStatusCode()).isEqualTo(503);
                 });
 
-        assertThat(sleeps).containsExactly(Duration.ofMillis(500), Duration.ofMillis(1000));
+        assertThat(sleeps).containsExactly(500L, 1_000L);
         verifyRequestCount(3);
     }
 
@@ -129,8 +135,7 @@ class BinanceClientTest {
         assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
                 .isInstanceOf(BinanceClientException.class);
 
-        assertThat(sleeps).containsExactly(
-                Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(1));
+        assertThat(sleeps).containsExactly(500L, 1_000L, 1_000L);
         verifyRequestCount(4);
     }
 
@@ -145,7 +150,7 @@ class BinanceClientTest {
         assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
                 .isInstanceOf(BinanceClientException.class);
 
-        assertThat(sleeps).containsExactly(Duration.ZERO, Duration.ZERO);
+        assertThat(sleeps).containsExactly(0L, 0L);
         verifyRequestCount(3);
     }
 
@@ -160,7 +165,7 @@ class BinanceClientTest {
         assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
                 .isInstanceOf(BinanceClientException.class);
 
-        assertThat(sleeps).containsExactly(Duration.ZERO, Duration.ZERO);
+        assertThat(sleeps).containsExactly(0L, 0L);
         verifyRequestCount(3);
     }
 
@@ -175,7 +180,7 @@ class BinanceClientTest {
         assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
                 .isInstanceOf(BinanceClientException.class);
 
-        assertThat(sleeps).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(1));
+        assertThat(sleeps).containsExactly(1_000L, 1_000L);
         verifyRequestCount(3);
     }
 
@@ -191,10 +196,7 @@ class BinanceClientTest {
         assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
                 .isInstanceOf(BinanceClientException.class);
 
-        assertThat(sleeps).hasSize(3).allMatch(delay -> !delay.isNegative());
-        assertThat(sleeps.get(0)).isEqualTo(hugeBackoff);
-        assertThat(sleeps.get(1)).isEqualTo(Duration.ofSeconds(Long.MAX_VALUE));
-        assertThat(sleeps.get(2)).isEqualTo(Duration.ofSeconds(Long.MAX_VALUE));
+        assertThat(sleeps).containsExactly(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE);
         verifyRequestCount(4);
     }
 
@@ -209,7 +211,7 @@ class BinanceClientTest {
         BigDecimal price = defaultClient().fetchAvgPrice(SYMBOL);
 
         assertThat(price).isEqualTo(new BigDecimal("612.34500000"));
-        assertThat(sleeps).containsExactly(Duration.ofSeconds(2));
+        assertThat(sleeps).containsExactly(2_000L);
         verifyRequestCount(2);
     }
 
@@ -222,7 +224,7 @@ class BinanceClientTest {
         BigDecimal price = defaultClient().fetchAvgPrice(SYMBOL);
 
         assertThat(price).isEqualTo(new BigDecimal("612.34500000"));
-        assertThat(sleeps).containsExactly(DEFAULT_MAX_RETRY_AFTER);
+        assertThat(sleeps).containsExactly(10_000L);
         verifyRequestCount(2);
     }
 
@@ -237,7 +239,7 @@ class BinanceClientTest {
         BigDecimal price = defaultClient().fetchAvgPrice(SYMBOL);
 
         assertThat(price).isEqualTo(new BigDecimal("612.34500000"));
-        assertThat(sleeps).containsExactly(Duration.ofSeconds(5));
+        assertThat(sleeps).containsExactly(5_000L);
         verifyRequestCount(2);
     }
 
@@ -250,7 +252,7 @@ class BinanceClientTest {
         BigDecimal price = defaultClient().fetchAvgPrice(SYMBOL);
 
         assertThat(price).isEqualTo(new BigDecimal("612.34500000"));
-        assertThat(sleeps).containsExactly(DEFAULT_BACKOFF);
+        assertThat(sleeps).containsExactly(500L);
         verifyRequestCount(2);
     }
 
@@ -266,7 +268,7 @@ class BinanceClientTest {
         BigDecimal price = client.fetchAvgPrice(SYMBOL);
 
         assertThat(price).isEqualTo(new BigDecimal("612.34500000"));
-        assertThat(sleeps).containsExactly(Duration.ofSeconds(1));
+        assertThat(sleeps).containsExactly(1_000L);
         verifyRequestCount(2);
     }
 
@@ -283,11 +285,38 @@ class BinanceClientTest {
                     assertThat(clientEx.getStatusCode()).isEqualTo(429);
                 });
 
-        assertThat(sleeps).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(1));
+        assertThat(sleeps).containsExactly(1_000L, 1_000L);
         verifyRequestCount(3);
     }
 
     // -------------------------------------------------- non-retryable and errors
+
+    @Test
+    void fetchAvgPriceStopsRetryingAndRestoresInterruptFlagWhenSleeperIsInterrupted() {
+        wireMock.stubFor(get(urlPathEqualTo(AVG_PRICE_PATH))
+                .willReturn(aResponse().withStatus(503).withBody("service unavailable")));
+        Sleeper interruptingSleeper = millis -> {
+            throw new InterruptedException("test interrupt");
+        };
+        BinanceClient client = createClient(3, DEFAULT_BACKOFF, DEFAULT_MAX_RETRY_AFTER,
+                DEFAULT_MAX_RETRY_BACKOFF, DEFAULT_READ_TIMEOUT, interruptingSleeper);
+
+        try {
+            assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
+                    .isInstanceOf(BinanceClientException.class)
+                    .satisfies(ex -> {
+                        BinanceClientException clientEx = (BinanceClientException) ex;
+                        assertThat(clientEx.isRetryable()).isFalse();
+                        assertThat(clientEx.getMessage()).contains("Interrupted");
+                        assertThat(clientEx.getCause()).isNotNull();
+                    });
+
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            verifyRequestCount(1);
+        } finally {
+            Thread.interrupted();
+        }
+    }
 
     @Test
     void fetchAvgPriceDoesNotRetryOn400ClientError() {
@@ -394,6 +423,12 @@ class BinanceClientTest {
 
     private BinanceClient createClient(int maxAttempts, Duration backoff, Duration maxRetryAfter,
                                        Duration maxRetryBackoff, Duration readTimeout) {
+        return createClient(maxAttempts, backoff, maxRetryAfter, maxRetryBackoff, readTimeout,
+                recordingSleeper);
+    }
+
+    private BinanceClient createClient(int maxAttempts, Duration backoff, Duration maxRetryAfter,
+                                       Duration maxRetryBackoff, Duration readTimeout, Sleeper sleeper) {
         BinanceProperties properties = new BinanceProperties(
                 Duration.ofSeconds(30),
                 SYMBOL,
@@ -406,8 +441,13 @@ class BinanceClientTest {
                         backoff,
                         maxRetryBackoff,
                         maxRetryAfter));
-        return new BinanceClient(new BinanceClientConfig().binanceRestClient(properties),
-                properties, recordingSleeper, FIXED_CLOCK);
+        RestClient restClient = BinanceClientConfig.buildRestClient(properties);
+        RestClientAdapter adapter = RestClientAdapter.create(restClient);
+        HttpServiceProxyFactory factory = HttpServiceProxyFactory.builderFor(adapter).build();
+        BinanceApiClient apiClient = factory.createClient(BinanceApiClient.class);
+        RetryOperations retryOperations = new BinanceRetryConfig()
+                .binanceRetryTemplate(properties, sleeper);
+        return new BinanceClient(apiClient, properties, FIXED_CLOCK, retryOperations);
     }
 
     private void stubOk(String body) {

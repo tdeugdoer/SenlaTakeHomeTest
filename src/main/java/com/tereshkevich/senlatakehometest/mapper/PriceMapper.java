@@ -7,7 +7,6 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
 import org.mapstruct.ReportingPolicy;
-import org.springframework.data.domain.Page;
 
 import com.tereshkevich.senlatakehometest.dto.AveragePriceResponse;
 import com.tereshkevich.senlatakehometest.dto.PricePageResponse;
@@ -26,12 +25,8 @@ public interface PriceMapper {
 
     List<PriceResponse> toPriceResponses(List<Price> prices);
 
-    @Mapping(target = "items", expression = "java(toPriceResponses(page.getContent()))")
-    @Mapping(target = "page", source = "number")
-    @Mapping(target = "size", source = "size")
-    @Mapping(target = "totalElements", source = "totalElements")
-    @Mapping(target = "hasNext", expression = "java(page.hasNext())")
-    PricePageResponse toPageResponse(Page<Price> page);
+    @Mapping(target = "items", source = "content")
+    PricePageResponse toPageResponse(List<Price> content, int page, int size, long totalElements, boolean hasNext);
 
     AveragePriceResponse toAveragePriceResponse(BigDecimal averagePrice);
 }

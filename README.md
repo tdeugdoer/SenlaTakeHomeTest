@@ -8,6 +8,8 @@ PostgreSQL и предоставляет доступ к ним через REST 
 
 - Java 25
 - Spring Boot (Core, MVC, Data JPA, Validation, Scheduling)
+- Spring HTTP Interface (`@ImportHttpServices`, `@HttpExchange`)
+- Spring Retry (`RetryTemplate`, `BackOffPolicy`, `Sleeper`)
 - PostgreSQL
 - Liquibase
 - Lombok (`@Slf4j`, `@RequiredArgsConstructor`, `@Getter`)
@@ -22,8 +24,8 @@ PostgreSQL и предоставляет доступ к ним через REST 
 - `controller` — REST-контроллеры, валидация входных параметров, обработка ошибок (`ProblemDetail`)
 - `service` — бизнес-логика: среднее значение, пагинация, тренд
 - `mapper` — MapStruct-маппер `PriceMapper` (сущность `Price` → DTO)
-- `client` — HTTP-клиент для Binance (`/api/v3/avgPrice`)
-- `config` — свойства (`BinanceProperties`), `RestClient` (`BinanceClientConfig`), общие бины (`AppConfig`), OpenAPI (`OpenApiConfig`)
+- `client` — HTTP-интерфейс Binance (`BinanceApiClient` с `@HttpExchange`), клиент `BinanceClient` (таймауты, классификация ошибок, ретраи через `RetryOperations`) и `BinanceBackOffPolicy`
+- `config` — свойства (`BinanceProperties`), HTTP-клиент Binance (`BinanceClientConfig`), ретраи (`BinanceRetryConfig`), общие бины (`AppConfig`), OpenAPI (`OpenApiConfig`)
 - `scheduler` — периодический опрос Binance (`@Scheduled`)
 - `repository` — доступ к данным (Spring Data JPA); агрегаты считаются запросами `sum` и `count` без проекций
 - `entity` / `dto` — сущности БД и модели ответов API
@@ -93,7 +95,11 @@ PostgreSQL из `docker-compose.yml` доступен только на localhos
 Все даты передаются в формате ISO-8601 в UTC, например
 `2026-09-01T00:00:00Z`. Интервал `[from, to]` включает обе границы.
 Если `from` позже `to`, возвращается `400 Bad Request`.
-Цены в ответах передаются как строки в plain-формате (без научной нотации).
+Цены в ответах передаются как строки в plain-формате (без научной нотации):
+в DTO используется `@JsonFormat(shape = JsonFormat.Shape.STRING)`, а глобальная
+настройка `spring.jackson.write.write-bigdecimal-as-plain: true` в
+`application.yaml` гарантирует plain-представление без научной нотации
+(кастомный сериализатор не требуется).
 Если данных для `latest`, `average` или `trend` нет, возвращается `404 Not Found`.
 
 ### 1. Последняя сохранённая запись
@@ -208,15 +214,21 @@ OpenAPI (название, версию, описание), пути springdoc �
 
 ### `BinanceClientConfig`
 
-Создаёт бин `RestClient` для обращений к Binance:
+Регистрирует HTTP-интерфейс Binance через `@ImportHttpServices(group = "binance", types = BinanceApiClient.class)`;
+`BinanceApiClient` объявляет `GET /api/v3/avgPrice` аннотациями `@HttpExchange`/`@GetExchange`.
+Бин `RestClientHttpServiceGroupConfigurer` для группы `binance` настраивает `RestClient.Builder`
+через общий helper `configureRestClient(builder, properties)`:
 
 - `JdkClientHttpRequestFactory` поверх `java.net.http.HttpClient` с `connectTimeout`
   и `readTimeout` из `binance.client.*` — зависший запрос не блокирует поток
   планировщика;
 - принудительный HTTP/1.1 (не требуется HTTP/2-апгрейд);
-- `baseUrl` нормализуется (убирается завершающий `/`), поэтому путь
-  `/api/v3/avgPrice` корректно склеивается с `BINANCE_BASE_URL`, в том числе с
-  URL WireMock в тестах.
+- `baseUrl` нормализуется через `StringUtils.trimTrailingCharacter(baseUrl.trim(), '/')`
+  (убираются завершающие `/`), поэтому путь `/api/v3/avgPrice` корректно склеивается
+  с `BINANCE_BASE_URL`, в том числе с URL WireMock в тестах.
+
+Helper `buildRestClient(properties)` собирает standalone `RestClient` с теми же
+настройками для тестов, которым не нужен Spring-контекст.
 
 ### `AppConfig`
 
@@ -224,8 +236,8 @@ OpenAPI (название, версию, описание), пути springdoc �
 
 - `Clock` — `Clock.systemUTC()`, единый источник времени для `fetchedAt`;
   в тестах подменяется фиксированным `Clock`;
-- `Sleeper` — абстракция над `Thread.sleep`, чтобы retry-backoff тестировался
-  без реальных задержек;
+- `Sleeper` — бин Spring Retry `org.springframework.retry.backoff.Sleeper`
+  (`Thread::sleep`), чтобы backoff-политика тестировалась без реальных задержек;
 - `binancePollInterval` — `Duration` из `BinanceProperties.pollInterval()`.
   Планировщик использует `@Scheduled(fixedDelayString = "#{@binancePollInterval.toMillis()}")`,
   то есть значение берётся из уже внедрённых типизированных properties, а не из
@@ -234,20 +246,30 @@ OpenAPI (название, версию, описание), пути springdoc �
 
 ### Ретраи
 
-Ретраи реализованы явно в `BinanceClient` (`fetchAvgPrice`):
+Ретраи реализованы через Spring Retry: `BinanceRetryConfig` создаёт бин
+`RetryTemplate`, который внедряется в `BinanceClient` как `RetryOperations`:
 
-- число попыток — `binance.client.max-attempts` (по умолчанию 3);
+- число попыток — `binance.client.max-attempts` (по умолчанию 3,
+  нормализуется к минимуму 1);
 - повторяются только временные ошибки: сеть/таймаут
   (`ResourceAccessException`), `429 Too Many Requests` и `5xx`;
-  `4xx` (кроме 429), пустой или некорректный ответ не повторяются;
-- задержка перед повтором — экспоненциальный backoff от
-  `binance.client.retry-backoff` (`PT0.5S`, `PT1S`, ...), ограниченный
-  `binance.client.max-retry-backoff` (`PT10S`);
+  `4xx` (кроме 429), пустой или некорректный ответ не повторяются
+  (`retryOn` проверяет `BinanceClientException#isRetryable`);
+- задержка перед повтором рассчитывается `BinanceBackOffPolicy`: экспоненциальный
+  backoff от `binance.client.retry-backoff` (`PT0.5S`, `PT1S`, ...), ограниченный
+  `binance.client.max-retry-backoff` (`PT10S`); отрицательный/нулевой
+  `retry-backoff` даёт нулевую задержку, `max-retry-backoff` `null`/отрицательный —
+  без ограничения, `PT0S` — нулевую задержку; при переполнении без cap
+  используется максимально представимое `Duration`;
 - для `429` приоритет у заголовка `Retry-After` (секунды или HTTP-date),
   значение ограничивается `binance.client.max-retry-after` (`PT10S`);
-- после исчерпания попыток исключение логируется и пробрасывается
-  планировщику, который его перехватывает: планировщик не останавливается,
-  запись в БД не создаётся.
+- ожидание выполняется через Spring Retry `Sleeper`; при `InterruptedException`
+  восстанавливается флаг прерывания потока, а ошибка оборачивается в
+  неретраибельный `BinanceClientException`;
+- после исчерпания попыток последнее `BinanceClientException` возвращается из
+  `RetryTemplate` (`setThrowLastExceptionOnExhausted(true)`), логируется в
+  `BinanceClient` на `WARN` без стектрейса и перехватывается планировщиком:
+  планировщик не останавливается, запись в БД не создаётся.
 
 Circuit breaker в сервисе **не используется**: при одном опросе в 30 секунд и
 трёх попытках с ограниченным backoff отдельный размыкатель не даёт выигрыша, а
@@ -261,14 +283,12 @@ REST API). При необходимости его можно добавить 
   `failureRateThreshold`, `waitDurationInOpenState`, `maxAttempts`,
   `waitDuration`) задаются в `application.yaml`, fallback — через `@Recover`
   или `fallbackMethod`;
-- **Spring Retry**: `@EnableRetry` + `@Retryable(retryFor = ..., backoff = @Backoff(...))`
-  и `@Recover` для исчерпания попыток (без circuit breaker, но с декларативными
-  ретраями);
 - **Spring Cloud Circuit Breaker** (абстракция над Resilience4j) — для
   программного или конфигурационного подключения размыкателя.
 
-В текущей реализации выбран явный цикл ретраев: он не тянет лишних зависимостей,
-позволяет учитывать `Retry-After` и легко проверяется unit- и
+В текущей реализации для ретраев используется программный `RetryTemplate` из
+Spring Retry с кастомной `BinanceBackOffPolicy`: он не требует AOP-прокси и
+`@EnableRetry`, позволяет учитывать `Retry-After` и легко проверяется unit- и
 интеграционными тестами (WireMock + подменяемый `Sleeper`).
 
 ## Обработка ошибок
@@ -290,7 +310,8 @@ REST API). При необходимости его можно добавить 
 ## Тесты
 
 - Unit-тесты (JUnit 5, Mockito) — бизнес-логика: средняя цена, тренд, пагинация,
-  маппинг MapStruct, планировщик, клиент Binance, разбор `Retry-After`.
+  маппинг MapStruct, планировщик, клиент Binance и `BinanceBackOffPolicy`/`RetryTemplate`,
+  разбор `Retry-After`.
 - Интеграционные тесты (Testcontainers, WireMock) — контроллеры, JPA, Liquibase,
   взаимодействие с Binance, OpenAPI/Swagger UI. Они используют Testcontainers
   и при отсутствии Docker пропускаются (`disabledWithoutDocker = true`),

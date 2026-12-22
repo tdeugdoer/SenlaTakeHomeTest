@@ -5,9 +5,11 @@ import java.time.Clock;
 import java.time.Duration;
 
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.converter.HttpMessageConversionException;
+import org.springframework.retry.RetryOperations;
+import org.springframework.retry.backoff.BackOffInterruptedException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -24,14 +26,10 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class BinanceClient {
 
-    private static final String AVG_PRICE_PATH = "/api/v3/avgPrice";
-    private static final int MAX_BACKOFF_SHIFT = 30;
-    private static final Duration MAX_DURATION = Duration.ofSeconds(Long.MAX_VALUE);
-
-    private final RestClient restClient;
+    private final BinanceApiClient apiClient;
     private final BinanceProperties properties;
-    private final Sleeper sleeper;
     private final Clock clock;
+    private final RetryOperations retryOperations;
 
     /**
      * Requests the current average price for the given symbol.
@@ -39,50 +37,35 @@ public class BinanceClient {
      * @throws BinanceClientException when the request fails after all attempts or with a non-retryable error
      */
     public BigDecimal fetchAvgPrice(String symbol) {
-        BinanceProperties.Client clientProperties = properties.client();
-        int maxAttempts = Math.max(1, clientProperties.maxAttempts());
-
-        for (int attempt = 1; attempt < maxAttempts; attempt++) {
-            try {
-                return requestAvgPrice(symbol);
-            } catch (BinanceClientException ex) {
-                if (!ex.isRetryable()) {
-                    log.warn("Binance avgPrice request for symbol {} failed: {}", symbol, ex.getMessage());
-                    log.debug("Binance avgPrice request failure details for symbol {}", symbol, ex);
-                    throw ex;
-                }
-                Duration delay = resolveDelay(ex, clientProperties, attempt);
-                log.warn("Binance avgPrice request for symbol {} failed on attempt {}/{}: {}. Retrying after {}",
-                        symbol, attempt, maxAttempts, ex.getMessage(), delay);
-                log.debug("Binance avgPrice retry failure details for symbol {}", symbol, ex);
-                sleep(delay);
-            }
-        }
-        // Финальная попытка: без повторов, исключение пробрасывается планировщику.
         try {
-            return requestAvgPrice(symbol);
+            return retryOperations.execute(context -> requestAvgPrice(symbol));
         } catch (BinanceClientException ex) {
-            log.warn("Binance avgPrice request for symbol {} failed after {} attempt(s): {}", symbol, maxAttempts,
-                    ex.getMessage());
-            log.debug("Binance avgPrice final failure details for symbol {}", symbol, ex);
+            log.warn("Binance avgPrice request for symbol {} failed after {} attempt(s): {}", symbol,
+                    Math.max(1, properties.client().maxAttempts()), ex.getMessage());
+            log.debug("Binance avgPrice failure details for symbol {}", symbol, ex);
             throw ex;
+        } catch (BackOffInterruptedException ex) {
+            Thread.currentThread().interrupt();
+            BinanceClientException interrupted = BinanceClientException.nonRetryable(
+                    "Interrupted while waiting before retrying Binance request", null, ex);
+            log.warn("Binance avgPrice request for symbol {} failed: {}", symbol, interrupted.getMessage());
+            log.debug("Binance avgPrice failure details for symbol {}", symbol, interrupted);
+            throw interrupted;
         }
     }
 
     private BigDecimal requestAvgPrice(String symbol) {
         BinanceAvgPriceResponse response;
         try {
-            response = restClient.get()
-                    .uri(uriBuilder -> uriBuilder.path(AVG_PRICE_PATH)
-                            .queryParam("symbol", symbol)
-                            .build())
-                    .retrieve()
-                    .body(BinanceAvgPriceResponse.class);
+            response = apiClient.getAvgPrice(symbol);
         } catch (RestClientResponseException ex) {
             throw translateHttpError(symbol, ex);
         } catch (ResourceAccessException ex) {
             throw BinanceClientException.retryable(
                     "Binance request failed due to network error or timeout", null, null, ex);
+        } catch (HttpMessageConversionException ex) {
+            throw BinanceClientException.nonRetryable(
+                    "Failed to read Binance response", null, ex);
         } catch (RestClientException ex) {
             throw BinanceClientException.nonRetryable(
                     "Failed to read Binance response", null, ex);
@@ -116,60 +99,5 @@ public class BinanceClient {
         }
         return BinanceClientException.nonRetryable(
                 "Binance responded with " + status + " client error for symbol " + symbol, status, ex);
-    }
-
-    private static Duration resolveDelay(BinanceClientException ex, BinanceProperties.Client clientProperties,
-                                         int attempt) {
-        if (ex.getRetryAfter() != null) {
-            return capNonNegative(ex.getRetryAfter(), clientProperties.maxRetryAfter());
-        }
-        Duration base = normalizeNonNegative(clientProperties.retryBackoff());
-        if (base.isZero()) {
-            return Duration.ZERO;
-        }
-        // Семантика maxRetryBackoff: null или отрицательное значение — "без ограничения";
-        // ноль и положительное значение — верхняя граница задержки (PT0S означает нулевую задержку).
-        Duration maxRetryBackoff = clientProperties.maxRetryBackoff();
-        Duration cap = maxRetryBackoff != null && !maxRetryBackoff.isNegative() ? maxRetryBackoff : null;
-        if (cap != null && cap.isZero()) {
-            return Duration.ZERO;
-        }
-        int shift = Math.min(Math.max(attempt - 1, 0), MAX_BACKOFF_SHIFT);
-        long factor = 1L << shift;
-        if (cap != null) {
-            // Проверка до умножения исключает переполнение и сразу возвращает cap, если задержка его превысит.
-            if (base.compareTo(cap.dividedBy(factor)) > 0) {
-                return cap;
-            }
-            return base.multipliedBy(factor);
-        }
-        try {
-            return base.multipliedBy(factor);
-        } catch (ArithmeticException ex2) {
-            // Без cap и при переполнении Duration возвращаем максимально представимое значение.
-            return MAX_DURATION;
-        }
-    }
-
-    private static Duration capNonNegative(Duration delay, Duration maxDelay) {
-        Duration normalized = normalizeNonNegative(delay);
-        if (maxDelay != null && !maxDelay.isNegative() && normalized.compareTo(maxDelay) > 0) {
-            return maxDelay;
-        }
-        return normalized;
-    }
-
-    private static Duration normalizeNonNegative(Duration duration) {
-        return duration == null || duration.isNegative() ? Duration.ZERO : duration;
-    }
-
-    private void sleep(Duration delay) {
-        try {
-            sleeper.sleep(delay);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw BinanceClientException.nonRetryable(
-                    "Interrupted while waiting before retrying Binance request", null, ex);
-        }
     }
 }

@@ -4,7 +4,7 @@ import java.time.Duration;
 
 /**
  * Signals a failure while requesting the average price from Binance.
- * Carries optional HTTP status code and retry metadata for the client retry loop.
+ * Carries optional HTTP status code and retry metadata for the retry policy.
  */
 public class BinanceClientException extends RuntimeException {
 

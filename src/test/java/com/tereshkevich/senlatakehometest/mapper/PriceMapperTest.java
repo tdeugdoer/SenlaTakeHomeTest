@@ -8,9 +8,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 
 import com.tereshkevich.senlatakehometest.dto.AveragePriceResponse;
 import com.tereshkevich.senlatakehometest.dto.PricePageResponse;
@@ -37,9 +34,7 @@ class PriceMapperTest {
     void toPageResponseMapsContentAndPaginationMetadata() {
         Price first = new Price(SYMBOL, new BigDecimal("120.00000000"), Instant.parse("2026-09-30T10:00:00Z"));
         Price second = new Price(SYMBOL, new BigDecimal("110.00000000"), Instant.parse("2026-09-20T10:00:00Z"));
-        Page<Price> page = new PageImpl<>(List.of(first, second), PageRequest.of(1, 2), 5);
-
-        PricePageResponse response = priceMapper.toPageResponse(page);
+        PricePageResponse response = priceMapper.toPageResponse(List.of(first, second), 1, 2, 5, true);
 
         assertThat(response.items()).containsExactly(
                 new PriceResponse(SYMBOL, new BigDecimal("120.00000000"), Instant.parse("2026-09-30T10:00:00Z")),
@@ -52,9 +47,7 @@ class PriceMapperTest {
 
     @Test
     void toPageResponseMapsEmptyPageToEmptyItemsListNotNull() {
-        Page<Price> page = Page.empty(PageRequest.of(0, 20));
-
-        PricePageResponse response = priceMapper.toPageResponse(page);
+        PricePageResponse response = priceMapper.toPageResponse(List.of(), 0, 20, 0, false);
 
         assertThat(response.items()).isNotNull().isEmpty();
         assertThat(response.page()).isZero();

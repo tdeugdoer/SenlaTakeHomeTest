@@ -26,6 +26,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
+import com.tereshkevich.senlatakehometest.client.BinanceApiClient;
 import com.tereshkevich.senlatakehometest.client.BinanceClient;
 import com.tereshkevich.senlatakehometest.config.BinanceProperties;
 import com.tereshkevich.senlatakehometest.entity.Price;
@@ -64,6 +65,9 @@ class BinanceSchedulerIntegrationTest {
     private BinanceClient binanceClient;
 
     @Autowired
+    private BinanceApiClient binanceApiClient;
+
+    @Autowired
     private PriceService priceService;
 
     @Autowired
@@ -90,6 +94,11 @@ class BinanceSchedulerIntegrationTest {
         WireMockServer server = new WireMockServer(options().dynamicPort());
         server.start();
         return server;
+    }
+
+    @Test
+    void contextRegistersBinanceApiClientProxyFromImportHttpServices() {
+        assertThat(binanceApiClient).isNotNull();
     }
 
     @Test

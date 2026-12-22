@@ -80,7 +80,8 @@ public class PriceService {
         Pageable pageable = PageRequest.of(page, size,
                 Sort.by(Sort.Order.desc("fetchedAt"), Sort.Order.desc("id")));
         Page<Price> result = priceRepository.findBySymbolAndFetchedAtBetween(symbol, from, to, pageable);
-        return priceMapper.toPageResponse(result);
+        return priceMapper.toPageResponse(result.getContent(), result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.hasNext());
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

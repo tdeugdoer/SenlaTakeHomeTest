@@ -5,8 +5,7 @@ import java.time.Duration;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-
-import com.tereshkevich.senlatakehometest.client.Sleeper;
+import org.springframework.retry.backoff.Sleeper;
 
 /**
  * Application-wide infrastructure beans that are not tied to a specific integration.
