@@ -6,7 +6,7 @@ PostgreSQL и предоставляет доступ к ним через REST 
 
 ## Стек
 
-- Java 17+ (в проекте используется Java 25)
+- Java 25
 - Spring Boot (Core, MVC, Data JPA, Validation, Scheduling)
 - PostgreSQL
 - Liquibase
@@ -29,7 +29,16 @@ PostgreSQL и предоставляет доступ к ним через REST 
 - `entity` / `dto` — сущности БД и модели ответов API
 
 Цена хранится в `BigDecimal`, время получения — в `Instant` (UTC).
-Логирование ведётся через SLF4J с Lombok `@Slf4j`.
+Read-only запросы (`latest`, `average`, `prices`, `trend`) выполняются в
+транзакции с изоляцией `REPEATABLE_READ`, поэтому несколько запросов внутри
+одного метода (например, `count` + `sum` или content + count страницы) читают
+согласованный снимок данных.
+Логирование ведётся через SLF4J с Lombok `@Slf4j`. Ожидаемые сбои обращения к
+Binance логируются на уровне `WARN` без стектрейса, неожиданные ошибки — на
+уровне `ERROR` со стектрейсом.
+`BINANCE_POLL_INTERVAL` валидируется при старте: значение должно быть
+положительным `Duration` не меньше 1 мс (`PT0S`, отрицательные и слишком малые
+значения отклоняются с `IllegalArgumentException`).
 
 ## Запуск
 
@@ -65,13 +74,17 @@ PostgreSQL из `docker-compose.yml` доступен только на localhos
 
 | Переменная | Описание | Значение по умолчанию |
 |---|---|---|
-| `BINANCE_POLL_INTERVAL` | Интервал опроса Binance в формате ISO-8601 (`Duration`), например `PT30S` | `PT30S` |
+| `BINANCE_POLL_INTERVAL` | Интервал опроса Binance в формате ISO-8601 (`Duration`), должен быть положительным и не меньше 1 мс, например `PT30S` | `PT30S` |
 | `BINANCE_SYMBOL` | Торговая пара для опроса | `BNBUSDT` |
 | `BINANCE_BASE_URL` | Базовый URL API Binance | `https://api.binance.com` |
 | `DB_URL` | JDBC URL PostgreSQL | `jdbc:postgresql://localhost:5432/senla` |
 | `DB_USERNAME` | Пользователь БД | `senla` |
-| `DB_PASSWORD` | Пароль БД | `senla` |
+| `DB_PASSWORD` | Пароль БД | `senla` (локальный dev-дефолт; в реальном окружении задаётся только через переменную окружения) |
 | `SERVER_PORT` | Порт HTTP-сервера | `8080` |
+
+Значения по умолчанию в таблице — локальные dev-дефолты. Для `DB_PASSWORD`
+(как и для остальных параметров подключения) в реальном окружении пароль
+передаётся только через переменную окружения и не хранится в репозитории.
 
 ## REST API
 
@@ -180,11 +193,14 @@ GET /api/v1/prices/trend?from=2026-09-01T00:00:00Z&to=2026-09-30T23:59:59Z
 
 После запуска сервиса доступны:
 
-- Swagger UI: `http://localhost:8080/swagger-ui.html`
+- Swagger UI: `http://localhost:8080/swagger-ui.html` (редирект) и
+  `http://localhost:8080/swagger-ui/index.html`
 - OpenAPI-спецификация (JSON): `http://localhost:8080/v3/api-docs`
 
-Спецификация генерируется springdoc-openapi из аннотаций `@Tag`, `@Operation`,
-`@Parameter` и `@Schema`; эндпоинты документирования описаны в `OpenApiConfig`.
+Спецификация генерируется springdoc-openapi: `OpenApiConfig` задаёт метаданные
+OpenAPI (название, версию, описание), пути springdoc настроены в
+`application.yaml`, а описания эндпоинтов, параметров и ответов (включая ошибки
+в формате `application/problem+json`) заданы аннотациями в `PriceController`.
 
 ## Конфигурация и отказоустойчивость
 

@@ -7,6 +7,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.tereshkevich.senlatakehometest.client.BinanceClient;
+import com.tereshkevich.senlatakehometest.client.BinanceClientException;
 import com.tereshkevich.senlatakehometest.config.BinanceProperties;
 import com.tereshkevich.senlatakehometest.entity.Price;
 import com.tereshkevich.senlatakehometest.service.PriceService;
@@ -37,6 +38,10 @@ public class BinancePriceScheduler {
             Price saved = priceService.savePrice(symbol, price);
             log.info("Saved Binance average price for {}: {} (fetchedAt={})",
                     symbol, price, saved.getFetchedAt());
+        } catch (BinanceClientException ex) {
+            // Expected external failure (network, timeouts, rate limits): log without stack trace
+            // and let the scheduler continue polling on the next tick.
+            log.warn("Failed to poll Binance average price for {}: {}", symbol, ex.getMessage());
         } catch (Exception ex) {
             log.error("Failed to poll Binance average price for {}", symbol, ex);
         }

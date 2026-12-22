@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -29,6 +30,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.tereshkevich.senlatakehometest.config.BinanceProperties;
 import com.tereshkevich.senlatakehometest.dto.AveragePriceResponse;
@@ -408,6 +411,37 @@ class PriceServiceTest {
                 .isInstanceOf(NullPointerException.class);
 
         verifyNoInteractions(priceRepository);
+    }
+
+    // ---------------------------------------------------------- transactions
+
+    @Test
+    void readMethodsAreTransactionalReadOnlyWithRepeatableReadIsolation() throws NoSuchMethodException {
+        List<Method> readMethods = List.of(
+                PriceService.class.getMethod("getLatest"),
+                PriceService.class.getMethod("getAverage", Instant.class, Instant.class),
+                PriceService.class.getMethod("getPrices", Instant.class, Instant.class, int.class, int.class),
+                PriceService.class.getMethod("getTrend", Instant.class, Instant.class));
+
+        for (Method method : readMethods) {
+            Transactional transactional = method.getAnnotation(Transactional.class);
+            assertThat(transactional).as("@Transactional on %s", method.getName()).isNotNull();
+            assertThat(transactional.readOnly()).as("readOnly on %s", method.getName()).isTrue();
+            assertThat(transactional.isolation())
+                    .as("isolation on %s", method.getName())
+                    .isEqualTo(Isolation.REPEATABLE_READ);
+        }
+    }
+
+    @Test
+    void savePriceIsTransactionalReadWriteWithDefaultIsolation() throws NoSuchMethodException {
+        Transactional transactional = PriceService.class
+                .getMethod("savePrice", String.class, BigDecimal.class)
+                .getAnnotation(Transactional.class);
+
+        assertThat(transactional).isNotNull();
+        assertThat(transactional.readOnly()).isFalse();
+        assertThat(transactional.isolation()).isEqualTo(Isolation.DEFAULT);
     }
 
     private void stubAggregate(String total, long count) {

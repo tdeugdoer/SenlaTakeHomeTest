@@ -13,6 +13,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.tereshkevich.senlatakehometest.config.BinanceProperties;
@@ -42,7 +43,7 @@ public class PriceService {
     private final Clock clock;
     private final PriceMapper priceMapper;
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PriceResponse getLatest() {
         String symbol = properties.symbol();
         Price price = priceRepository.findFirstBySymbolOrderByFetchedAtDescIdDesc(symbol)
@@ -51,7 +52,7 @@ public class PriceService {
         return priceMapper.toPriceResponse(price);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AveragePriceResponse getAverage(Instant from, Instant to) {
         validatePeriod(from, to);
         String symbol = properties.symbol();
@@ -70,7 +71,7 @@ public class PriceService {
         return priceMapper.toAveragePriceResponse(average);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PricePageResponse getPrices(Instant from, Instant to, int page, int size) {
         validatePeriod(from, to);
         validatePagination(page, size);
@@ -82,7 +83,7 @@ public class PriceService {
         return priceMapper.toPageResponse(result);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TrendResponse getTrend(Instant from, Instant to) {
         validatePeriod(from, to);
         String symbol = properties.symbol();

@@ -47,12 +47,14 @@ public class BinanceClient {
                 return requestAvgPrice(symbol);
             } catch (BinanceClientException ex) {
                 if (!ex.isRetryable()) {
-                    log.error("Binance avgPrice request for symbol {} failed: {}", symbol, ex.getMessage(), ex);
+                    log.warn("Binance avgPrice request for symbol {} failed: {}", symbol, ex.getMessage());
+                    log.debug("Binance avgPrice request failure details for symbol {}", symbol, ex);
                     throw ex;
                 }
                 Duration delay = resolveDelay(ex, clientProperties, attempt);
                 log.warn("Binance avgPrice request for symbol {} failed on attempt {}/{}: {}. Retrying after {}",
-                        symbol, attempt, maxAttempts, ex.getMessage(), delay, ex);
+                        symbol, attempt, maxAttempts, ex.getMessage(), delay);
+                log.debug("Binance avgPrice retry failure details for symbol {}", symbol, ex);
                 sleep(delay);
             }
         }
@@ -60,8 +62,9 @@ public class BinanceClient {
         try {
             return requestAvgPrice(symbol);
         } catch (BinanceClientException ex) {
-            log.error("Binance avgPrice request for symbol {} failed after {} attempt(s): {}", symbol, maxAttempts,
-                    ex.getMessage(), ex);
+            log.warn("Binance avgPrice request for symbol {} failed after {} attempt(s): {}", symbol, maxAttempts,
+                    ex.getMessage());
+            log.debug("Binance avgPrice final failure details for symbol {}", symbol, ex);
             throw ex;
         }
     }

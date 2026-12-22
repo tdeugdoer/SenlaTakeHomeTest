@@ -7,7 +7,8 @@ import tools.jackson.databind.annotation.JsonSerialize;
 
 @Schema(description = "Average price over the requested period")
 public record AveragePriceResponse(
-        @Schema(description = "Arithmetic mean with scale 8, rounded HALF_UP, serialized as a plain decimal string",
+        @Schema(type = "string",
+                description = "Arithmetic mean with scale 8, rounded HALF_UP, serialized as a plain decimal string",
                 example = "610.12345679")
         @JsonSerialize(using = PlainBigDecimalSerializer.class) BigDecimal averagePrice
 ) {

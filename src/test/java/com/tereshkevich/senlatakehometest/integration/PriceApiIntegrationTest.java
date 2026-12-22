@@ -131,10 +131,43 @@ class PriceApiIntegrationTest {
     }
 
     @Test
+    void openApiDocsDescribeBigDecimalPricesAsStrings() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.PriceResponse.properties.price.type").value("string"))
+                .andExpect(jsonPath("$.components.schemas.AveragePriceResponse.properties.averagePrice.type")
+                        .value("string"));
+    }
+
+    @Test
+    void openApiDocsExposeDocumentedErrorResponses() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/latest'].get.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/latest'].get.responses['404']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/latest'].get.responses['500']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/latest'].get.responses['404']"
+                        + ".content['application/problem+json']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/average'].get.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/average'].get.responses['404']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/average'].get.responses['500']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices'].get.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get.responses['404']").exists());
+    }
+
+    @Test
     void swaggerUiIsServed() throws Exception {
         mockMvc.perform(get("/swagger-ui/index.html"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Swagger UI")));
+    }
+
+    @Test
+    void swaggerUiHtmlRedirectsToIndex() throws Exception {
+        mockMvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", containsString("/swagger-ui/index.html")));
     }
 
     // ------------------------------------------------------------------ latest
@@ -206,6 +239,21 @@ class PriceApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[*].price", contains("222.00000000", "111.00000000")))
                 .andExpect(jsonPath("$.totalElements").value(2));
+    }
+
+    @Test
+    void getPricesReturnsEmptyArrayWhenPeriodHasNoData() throws Exception {
+        mockMvc.perform(get("/api/v1/prices")
+                        .param("from", FROM_PARAM)
+                        .param("to", TO_PARAM))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.items").isEmpty())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.hasNext").value(false));
     }
 
     @Test

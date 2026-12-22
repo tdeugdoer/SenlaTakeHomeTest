@@ -14,6 +14,15 @@ public record BinanceProperties(
         @DefaultValue Client client
 ) {
 
+    private static final Duration MIN_POLL_INTERVAL = Duration.ofMillis(1);
+
+    public BinanceProperties {
+        if (pollInterval == null || pollInterval.compareTo(MIN_POLL_INTERVAL) < 0) {
+            throw new IllegalArgumentException(
+                    "binance.poll-interval must be a positive duration of at least 1ms");
+        }
+    }
+
     public record Scheduler(
             @DefaultValue("true") boolean enabled
     ) {
