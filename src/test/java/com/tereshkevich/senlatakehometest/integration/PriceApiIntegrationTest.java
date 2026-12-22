@@ -2,8 +2,11 @@ package com.tereshkevich.senlatakehometest.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -361,6 +364,43 @@ class PriceApiIntegrationTest {
         mockMvc.perform(get("/api/v1/prices"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Required parameter 'from' is missing"));
+    }
+
+    @Test
+    void getPricesReturns400WhenPageTimesSizeOverflowsInt() throws Exception {
+        mockMvc.perform(get("/api/v1/prices")
+                        .param("from", FROM_PARAM)
+                        .param("to", TO_PARAM)
+                        .param("page", "1000000000")
+                        .param("size", "3"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.title").value("Invalid request"))
+                .andExpect(jsonPath("$.detail").value(containsString("page")))
+                .andExpect(jsonPath("$.instance").value("/api/v1/prices"));
+    }
+
+    // ------------------------------------------------------- framework errors
+
+    @Test
+    void unknownPathReturns404ProblemDetail() throws Exception {
+        mockMvc.perform(get("/api/v1/unknown"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.title").value("Not found"))
+                .andExpect(jsonPath("$.instance").value("/api/v1/unknown"));
+    }
+
+    @Test
+    void unsupportedMethodReturns405ProblemDetailWithAllowHeader() throws Exception {
+        mockMvc.perform(post("/api/v1/prices/latest"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", containsString("GET")))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(405))
+                .andExpect(jsonPath("$.instance").value("/api/v1/prices/latest"));
     }
 
     @Test

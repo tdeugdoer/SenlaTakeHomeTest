@@ -42,6 +42,12 @@ class RetryAfterParserTest {
 
     @Test
     void returnsEmptyForOverflowingSecondsValue() {
+        // Long.MAX_VALUE still fits, and is capped by maxRetryAfter (or kept uncapped)
+        assertThat(RetryAfterParser.parse(String.valueOf(Long.MAX_VALUE), NOW, MAX)).contains(MAX);
+        assertThat(RetryAfterParser.parse(String.valueOf(Long.MAX_VALUE), NOW, null))
+                .contains(Duration.ofSeconds(Long.MAX_VALUE));
+        // Long.MAX_VALUE + 1 and larger values overflow and are treated as unparseable
+        assertThat(RetryAfterParser.parse("9223372036854775808", NOW, MAX)).isEmpty();
         assertThat(RetryAfterParser.parse("99999999999999999999999999", NOW, MAX)).isEmpty();
         assertThat(RetryAfterParser.parse("99999999999999999999999999", NOW, null)).isEmpty();
     }

@@ -257,6 +257,10 @@ class PriceServiceTest {
         assertThatThrownBy(() -> priceService.getPrices(FROM, TO, Integer.MAX_VALUE, 2))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("page");
+        // 21_474_837 * 100 = 2_147_483_700 > Integer.MAX_VALUE
+        assertThatThrownBy(() -> priceService.getPrices(FROM, TO, 21_474_837, 100))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("page");
 
         verifyNoInteractions(priceRepository);
     }

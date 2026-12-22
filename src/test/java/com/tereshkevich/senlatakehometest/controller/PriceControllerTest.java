@@ -344,6 +344,19 @@ class PriceControllerTest {
     }
 
     @Test
+    void unexpectedExceptionReturns500WithoutLeakingInternalMessage() throws Exception {
+        given(priceService.getLatest()).willThrow(new IllegalStateException("secret database details"));
+
+        mockMvc.perform(get("/api/v1/prices/latest"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.title").value("Internal server error"))
+                .andExpect(jsonPath("$.detail").value("An unexpected error occurred"))
+                .andExpect(jsonPath("$.instance").value("/api/v1/prices/latest"));
+    }
+
+    @Test
     void unknownPathReturns404ProblemDetail() throws Exception {
         mockMvc.perform(get("/api/v1/prices/unknown"))
                 .andExpect(status().isNotFound())
