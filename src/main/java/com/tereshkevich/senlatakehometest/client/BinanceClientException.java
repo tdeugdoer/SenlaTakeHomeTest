@@ -12,16 +12,8 @@ public class BinanceClientException extends RuntimeException {
     private final boolean retryable;
     private final Duration retryAfter;
 
-    public BinanceClientException(String message) {
-        this(message, null, false, null, null);
-    }
-
-    public BinanceClientException(String message, Throwable cause) {
-        this(message, null, false, null, cause);
-    }
-
-    public BinanceClientException(String message, Integer statusCode, boolean retryable,
-                                  Duration retryAfter, Throwable cause) {
+    private BinanceClientException(String message, Integer statusCode, boolean retryable,
+                                   Duration retryAfter, Throwable cause) {
         super(message, cause);
         this.statusCode = statusCode;
         this.retryable = retryable;

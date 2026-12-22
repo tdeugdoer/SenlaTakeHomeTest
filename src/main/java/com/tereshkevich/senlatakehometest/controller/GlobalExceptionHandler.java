@@ -99,6 +99,9 @@ public class GlobalExceptionHandler {
             return builder.build();
         }
         ProblemDetail body = errorResponse.getBody();
+        if (body == null) {
+            return builder.build();
+        }
         body.setInstance(URI.create(request.getRequestURI()));
         return builder.body(body);
     }

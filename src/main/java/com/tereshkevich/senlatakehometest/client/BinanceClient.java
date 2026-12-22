@@ -25,6 +25,7 @@ public class BinanceClient {
 
     private static final String AVG_PRICE_PATH = "/api/v3/avgPrice";
     private static final int MAX_BACKOFF_SHIFT = 30;
+    private static final Duration MAX_DURATION = Duration.ofSeconds(Long.MAX_VALUE);
 
     private final RestClient restClient;
     private final BinanceProperties properties;
@@ -123,21 +124,46 @@ public class BinanceClient {
     private static Duration resolveDelay(BinanceClientException ex, BinanceProperties.Client clientProperties,
                                          int attempt) {
         if (ex.getRetryAfter() != null) {
-            Duration maxRetryAfter = clientProperties.maxRetryAfter();
-            if (maxRetryAfter != null && ex.getRetryAfter().compareTo(maxRetryAfter) > 0) {
-                return maxRetryAfter;
-            }
-            return ex.getRetryAfter();
+            return capNonNegative(ex.getRetryAfter(), clientProperties.maxRetryAfter());
         }
-        Duration retryBackoff = clientProperties.retryBackoff();
+        Duration base = normalizeNonNegative(clientProperties.retryBackoff());
+        if (base.isZero()) {
+            return Duration.ZERO;
+        }
+        // Семантика maxRetryBackoff: null или отрицательное значение — "без ограничения";
+        // ноль и положительное значение — верхняя граница задержки (PT0S означает нулевую задержку).
         Duration maxRetryBackoff = clientProperties.maxRetryBackoff();
-        int shift = Math.min(attempt - 1, MAX_BACKOFF_SHIFT);
-        Duration delay = retryBackoff.multipliedBy(1L << shift);
-        // Защитно: null, нулевой или отрицательный maxRetryBackoff означают "без ограничения".
-        if (maxRetryBackoff != null && maxRetryBackoff.isPositive() && delay.compareTo(maxRetryBackoff) > 0) {
-            return maxRetryBackoff;
+        Duration cap = maxRetryBackoff != null && !maxRetryBackoff.isNegative() ? maxRetryBackoff : null;
+        if (cap != null && cap.isZero()) {
+            return Duration.ZERO;
         }
-        return delay;
+        int shift = Math.min(Math.max(attempt - 1, 0), MAX_BACKOFF_SHIFT);
+        long factor = 1L << shift;
+        if (cap != null) {
+            // Проверка до умножения исключает переполнение и сразу возвращает cap, если задержка его превысит.
+            if (base.compareTo(cap.dividedBy(factor)) > 0) {
+                return cap;
+            }
+            return base.multipliedBy(factor);
+        }
+        try {
+            return base.multipliedBy(factor);
+        } catch (ArithmeticException ex2) {
+            // Без cap и при переполнении Duration возвращаем максимально представимое значение.
+            return MAX_DURATION;
+        }
+    }
+
+    private static Duration capNonNegative(Duration delay, Duration maxDelay) {
+        Duration normalized = normalizeNonNegative(delay);
+        if (maxDelay != null && !maxDelay.isNegative() && normalized.compareTo(maxDelay) > 0) {
+            return maxDelay;
+        }
+        return normalized;
+    }
+
+    private static Duration normalizeNonNegative(Duration duration) {
+        return duration == null || duration.isNegative() ? Duration.ZERO : duration;
     }
 
     private void sleep(Duration delay) {

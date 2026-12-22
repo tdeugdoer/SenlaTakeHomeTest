@@ -20,9 +20,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -390,6 +395,13 @@ class PriceControllerTest {
     }
 
     @Test
+    void errorResponseWithNullBodyReturnsStatusWithoutBody() throws Exception {
+        mockMvc.perform(get("/api/v1/test/null-body-error"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(""));
+    }
+
+    @Test
     void unacceptableAcceptHeaderReturns406() throws Exception {
         given(priceService.getLatest()).willReturn(new PriceResponse(
                 "BNBUSDT", new BigDecimal("612.34500000"), Instant.parse("2026-09-30T12:00:00Z")));
@@ -405,6 +417,24 @@ class PriceControllerTest {
         @PostMapping(path = "/echo", consumes = MediaType.APPLICATION_JSON_VALUE)
         String echo(@RequestBody String body) {
             return body;
+        }
+
+        @GetMapping("/null-body-error")
+        String nullBodyError() {
+            throw new NullBodyErrorException();
+        }
+    }
+
+    static class NullBodyErrorException extends RuntimeException implements ErrorResponse {
+
+        @Override
+        public HttpStatusCode getStatusCode() {
+            return HttpStatus.BAD_REQUEST;
+        }
+
+        @Override
+        public ProblemDetail getBody() {
+            return null;
         }
     }
 }

@@ -41,6 +41,21 @@ class RetryAfterParserTest {
     }
 
     @Test
+    void ignoresNegativeMaxRetryAfterAndNeverReturnsNegativeDelay() {
+        assertThat(RetryAfterParser.parse("60", NOW, Duration.ofSeconds(-5)))
+                .contains(Duration.ofSeconds(60));
+        String pastDate = DateTimeFormatter.RFC_1123_DATE_TIME
+                .format(NOW.minusSeconds(30).atZone(ZoneOffset.UTC));
+        assertThat(RetryAfterParser.parse(pastDate, NOW, Duration.ofSeconds(-5)))
+                .contains(Duration.ZERO);
+    }
+
+    @Test
+    void zeroMaxRetryAfterCapsDelayToZero() {
+        assertThat(RetryAfterParser.parse("60", NOW, Duration.ZERO)).contains(Duration.ZERO);
+    }
+
+    @Test
     void returnsEmptyForOverflowingSecondsValue() {
         // Long.MAX_VALUE still fits, and is capped by maxRetryAfter (or kept uncapped)
         assertThat(RetryAfterParser.parse(String.valueOf(Long.MAX_VALUE), NOW, MAX)).contains(MAX);

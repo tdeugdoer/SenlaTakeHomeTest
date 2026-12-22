@@ -134,6 +134,70 @@ class BinanceClientTest {
         verifyRequestCount(4);
     }
 
+    @Test
+    void fetchAvgPriceTreatsNegativeBackoffAsZeroDelay() {
+        wireMock.stubFor(get(urlPathEqualTo(AVG_PRICE_PATH))
+                .willReturn(aResponse().withStatus(503).withBody("service unavailable")));
+
+        BinanceClient client = createClient(3, Duration.ofMillis(-500), DEFAULT_MAX_RETRY_AFTER,
+                DEFAULT_MAX_RETRY_BACKOFF, DEFAULT_READ_TIMEOUT);
+
+        assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
+                .isInstanceOf(BinanceClientException.class);
+
+        assertThat(sleeps).containsExactly(Duration.ZERO, Duration.ZERO);
+        verifyRequestCount(3);
+    }
+
+    @Test
+    void fetchAvgPriceTreatsZeroMaxRetryBackoffAsZeroDelayCap() {
+        wireMock.stubFor(get(urlPathEqualTo(AVG_PRICE_PATH))
+                .willReturn(aResponse().withStatus(503).withBody("service unavailable")));
+
+        BinanceClient client = createClient(3, DEFAULT_BACKOFF, DEFAULT_MAX_RETRY_AFTER,
+                Duration.ZERO, DEFAULT_READ_TIMEOUT);
+
+        assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
+                .isInstanceOf(BinanceClientException.class);
+
+        assertThat(sleeps).containsExactly(Duration.ZERO, Duration.ZERO);
+        verifyRequestCount(3);
+    }
+
+    @Test
+    void fetchAvgPriceCapsBackoffImmediatelyWhenBaseBackoffExceedsCap() {
+        wireMock.stubFor(get(urlPathEqualTo(AVG_PRICE_PATH))
+                .willReturn(aResponse().withStatus(503).withBody("service unavailable")));
+
+        BinanceClient client = createClient(3, Duration.ofSeconds(20), DEFAULT_MAX_RETRY_AFTER,
+                Duration.ofSeconds(1), DEFAULT_READ_TIMEOUT);
+
+        assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
+                .isInstanceOf(BinanceClientException.class);
+
+        assertThat(sleeps).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(1));
+        verifyRequestCount(3);
+    }
+
+    @Test
+    void fetchAvgPriceDoesNotOverflowWithHugeBackoffAndNoCap() {
+        wireMock.stubFor(get(urlPathEqualTo(AVG_PRICE_PATH))
+                .willReturn(aResponse().withStatus(503).withBody("service unavailable")));
+
+        Duration hugeBackoff = Duration.ofSeconds(Long.MAX_VALUE - 10);
+        BinanceClient client = createClient(4, hugeBackoff, DEFAULT_MAX_RETRY_AFTER,
+                Duration.ofMillis(-1), DEFAULT_READ_TIMEOUT);
+
+        assertThatThrownBy(() -> client.fetchAvgPrice(SYMBOL))
+                .isInstanceOf(BinanceClientException.class);
+
+        assertThat(sleeps).hasSize(3).allMatch(delay -> !delay.isNegative());
+        assertThat(sleeps.get(0)).isEqualTo(hugeBackoff);
+        assertThat(sleeps.get(1)).isEqualTo(Duration.ofSeconds(Long.MAX_VALUE));
+        assertThat(sleeps.get(2)).isEqualTo(Duration.ofSeconds(Long.MAX_VALUE));
+        verifyRequestCount(4);
+    }
+
     // ------------------------------------------------------------- 429 handling
 
     @Test
@@ -187,6 +251,22 @@ class BinanceClientTest {
 
         assertThat(price).isEqualTo(new BigDecimal("612.34500000"));
         assertThat(sleeps).containsExactly(DEFAULT_BACKOFF);
+        verifyRequestCount(2);
+    }
+
+    @Test
+    void fetchAvgPriceIgnoresNegativeMaxRetryAfterOn429() {
+        stubSequence("retry-429-negative-max",
+                aResponse().withStatus(429).withHeader("Retry-After", "1").withBody("{}"),
+                jsonResponse(200, "{\"mins\":5,\"price\":\"612.34500000\"}"));
+
+        BinanceClient client = createClient(2, DEFAULT_BACKOFF, Duration.ofSeconds(-5),
+                DEFAULT_MAX_RETRY_BACKOFF, DEFAULT_READ_TIMEOUT);
+
+        BigDecimal price = client.fetchAvgPrice(SYMBOL);
+
+        assertThat(price).isEqualTo(new BigDecimal("612.34500000"));
+        assertThat(sleeps).containsExactly(Duration.ofSeconds(1));
         verifyRequestCount(2);
     }
 

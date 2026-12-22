@@ -19,8 +19,8 @@ public final class RetryAfterParser {
     /**
      * @param headerValue   raw header value, may be {@code null} or blank
      * @param now           current instant used to interpret HTTP-date values
-     * @param maxRetryAfter upper bound for the returned duration, may be {@code null} (no cap)
-     * @return delay to wait before retrying, or empty if the header is missing/unparseable
+     * @param maxRetryAfter upper bound for the returned duration, may be {@code null} or negative (no cap)
+     * @return non-negative delay to wait before retrying, or empty if the header is missing/unparseable
      */
     public static Optional<Duration> parse(String headerValue, Instant now, Duration maxRetryAfter) {
         if (headerValue == null || headerValue.isBlank()) {
@@ -37,8 +37,12 @@ public final class RetryAfterParser {
         if (delay.isNegative()) {
             delay = Duration.ZERO;
         }
-        if (maxRetryAfter != null && delay.compareTo(maxRetryAfter) > 0) {
+        if (maxRetryAfter != null && !maxRetryAfter.isNegative() && delay.compareTo(maxRetryAfter) > 0) {
             delay = maxRetryAfter;
+        }
+        if (delay.isNegative()) {
+            // Defensive: the returned delay must never be negative.
+            delay = Duration.ZERO;
         }
         return Optional.of(delay);
     }
