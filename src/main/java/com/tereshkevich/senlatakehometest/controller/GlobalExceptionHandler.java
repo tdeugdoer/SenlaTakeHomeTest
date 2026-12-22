@@ -100,7 +100,7 @@ public class GlobalExceptionHandler {
         if (body == null) {
             return builder.build();
         }
-        body.setInstance(URI.create(request.getRequestURI()));
+        setInstance(body, request);
         return builder.body(body);
     }
 
@@ -108,7 +108,23 @@ public class GlobalExceptionHandler {
                                                          HttpServletRequest request) {
         ProblemDetail body = ProblemDetail.forStatusAndDetail(status, detail);
         body.setTitle(title);
-        body.setInstance(URI.create(request.getRequestURI()));
+        setInstance(body, request);
         return ResponseEntity.status(status).body(body);
+    }
+
+    /**
+     * Sets the {@code instance} field to the request URI when it is a valid URI; otherwise leaves
+     * it unset so that an unusual raw request path cannot turn the error response into a 500.
+     */
+    private static void setInstance(ProblemDetail body, HttpServletRequest request) {
+        String requestUri = request.getRequestURI();
+        if (requestUri == null) {
+            return;
+        }
+        try {
+            body.setInstance(URI.create(requestUri));
+        } catch (IllegalArgumentException ex) {
+            log.debug("Skipping problem instance for invalid request URI", ex);
+        }
     }
 }

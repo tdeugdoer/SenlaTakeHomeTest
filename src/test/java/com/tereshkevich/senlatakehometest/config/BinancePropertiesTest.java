@@ -105,16 +105,42 @@ class BinancePropertiesTest {
     }
 
     @Test
+    void rejectsBaseUrlsThatAreNotAbsoluteHttpOrHttpsUrls() {
+        List<String> invalid = List.of(
+                "///",
+                "abc",
+                "ftp://example.com",
+                "http://",
+                "https://",
+                "https://exa mple.com",
+                "mailto:user@example.com",
+                "file:///tmp/prices");
+
+        for (String baseUrl : invalid) {
+            assertThatThrownBy(() -> propertiesWithBaseUrl(baseUrl))
+                    .as("baseUrl=%s", baseUrl)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("binance.base-url must be an absolute http/https URL");
+        }
+    }
+
+    @Test
     void acceptsDefaultAndValidBaseUrls() {
         contextRunner.run(context -> {
             BinanceProperties properties = context.getBean(BinanceProperties.class);
             assertThat(properties.baseUrl()).isEqualTo("https://api.binance.com");
         });
 
-        assertThat(propertiesWithBaseUrl("https://api.binance.com").baseUrl())
-                .isEqualTo("https://api.binance.com");
-        assertThat(propertiesWithBaseUrl("https://example.test").baseUrl())
-                .isEqualTo("https://example.test");
+        for (String valid : List.of(
+                "https://api.binance.com",
+                "https://example.test",
+                "https://example.test/",
+                "http://localhost:12345",
+                "  https://api.binance.com  ")) {
+            assertThat(propertiesWithBaseUrl(valid).baseUrl())
+                    .as("baseUrl=%s", valid)
+                    .isEqualTo(valid);
+        }
     }
 
     @Test

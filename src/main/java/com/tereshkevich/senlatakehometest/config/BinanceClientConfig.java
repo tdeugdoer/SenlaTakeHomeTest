@@ -12,7 +12,7 @@ import org.springframework.web.service.registry.ImportHttpServices;
 
 import com.tereshkevich.senlatakehometest.client.BinanceApiClient;
 
-@Configuration
+@Configuration(proxyBeanMethods = false)
 @ImportHttpServices(group = "binance", types = BinanceApiClient.class)
 public class BinanceClientConfig {
 

@@ -3,6 +3,7 @@ package com.tereshkevich.senlatakehometest.client;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.HttpMessageConversionException;
@@ -37,18 +38,23 @@ public class BinanceClient {
      * @throws BinanceClientException when the request fails after all attempts or with a non-retryable error
      */
     public BigDecimal fetchAvgPrice(String symbol) {
+        AtomicInteger attempts = new AtomicInteger();
         try {
-            return retryOperations.execute(context -> requestAvgPrice(symbol));
+            return retryOperations.execute(context -> {
+                attempts.incrementAndGet();
+                return requestAvgPrice(symbol);
+            });
         } catch (BinanceClientException ex) {
             log.warn("Binance avgPrice request for symbol {} failed after {} attempt(s): {}", symbol,
-                    Math.max(1, properties.client().maxAttempts()), ex.getMessage());
+                    attempts.get(), ex.getMessage());
             log.debug("Binance avgPrice failure details for symbol {}", symbol, ex);
             throw ex;
         } catch (BackOffInterruptedException ex) {
             Thread.currentThread().interrupt();
             BinanceClientException interrupted = BinanceClientException.nonRetryable(
                     "Interrupted while waiting before retrying Binance request", null, ex);
-            log.warn("Binance avgPrice request for symbol {} failed: {}", symbol, interrupted.getMessage());
+            log.warn("Binance avgPrice request for symbol {} failed after {} attempt(s): {}",
+                    symbol, attempts.get(), interrupted.getMessage());
             log.debug("Binance avgPrice failure details for symbol {}", symbol, interrupted);
             throw interrupted;
         }

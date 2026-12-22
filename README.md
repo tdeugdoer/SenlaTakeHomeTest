@@ -78,7 +78,7 @@ PostgreSQL из `docker-compose.yml` доступен только на localhos
 |---|---|---|
 | `BINANCE_POLL_INTERVAL` | Интервал опроса Binance в формате ISO-8601 (`Duration`), должен быть положительным и не меньше 1 мс, например `PT30S` | `PT30S` |
 | `BINANCE_SYMBOL` | Торговая пара для опроса | `BNBUSDT` |
-| `BINANCE_BASE_URL` | Базовый URL API Binance | `https://api.binance.com` |
+| `BINANCE_BASE_URL` | Базовый URL API Binance, должен быть абсолютным http/https URL | `https://api.binance.com` |
 | `DB_URL` | JDBC URL PostgreSQL | `jdbc:postgresql://localhost:5432/senla` |
 | `DB_USERNAME` | Пользователь БД | `senla` |
 | `DB_PASSWORD` | Пароль БД | `senla` (локальный dev-дефолт; в реальном окружении задаётся только через переменную окружения) |
@@ -266,10 +266,10 @@ Helper `buildRestClient(properties)` собирает standalone `RestClient` с
 - ожидание выполняется через Spring Retry `Sleeper`; при `InterruptedException`
   восстанавливается флаг прерывания потока, а ошибка оборачивается в
   неретраибельный `BinanceClientException`;
-- после исчерпания попыток последнее `BinanceClientException` возвращается из
-  `RetryTemplate` (`setThrowLastExceptionOnExhausted(true)`), логируется в
+- после исчерпания попыток последнее `BinanceClientException` логируется в
   `BinanceClient` на `WARN` без стектрейса и перехватывается планировщиком:
-  планировщик не останавливается, запись в БД не создаётся.
+  планировщик не останавливается, запись в БД не создаётся (в `RetryTemplate`
+  дополнительно оставлен defensive-флаг `setThrowLastExceptionOnExhausted(true)`).
 
 Circuit breaker в сервисе **не используется**: при одном опросе в 30 секунд и
 трёх попытках с ограниченным backoff отдельный размыкатель не даёт выигрыша, а

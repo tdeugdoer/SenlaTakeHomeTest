@@ -92,19 +92,38 @@ class PriceControllerTest {
 
     @Test
     void pricesAreSerializedAsPlainStringsWithoutScientificNotation() throws Exception {
+        // BigDecimal("0.00000001") has toString()="1E-8"; BigDecimal("1E+3") has toString()="1E+3".
+        // Both must be serialized as plain decimal strings, not scientific notation.
         given(priceService.getLatest()).willReturn(new PriceResponse(
-                "BNBUSDT", new BigDecimal("0.00000001"), Instant.parse("2026-09-30T12:00:00Z")));
-        given(priceService.getAverage(FROM, TO)).willReturn(new AveragePriceResponse(new BigDecimal("0.00000001")));
+                "BNBUSDT", new BigDecimal("1E+3"), Instant.parse("2026-09-30T12:00:00Z")));
+        given(priceService.getAverage(FROM, TO)).willReturn(new AveragePriceResponse(new BigDecimal("1E-8")));
 
         mockMvc.perform(get("/api/v1/prices/latest"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.price").value("0.00000001"));
+                .andExpect(jsonPath("$.price").isString())
+                .andExpect(jsonPath("$.price").value("1000"));
 
         mockMvc.perform(get("/api/v1/prices/average")
                         .param("from", FROM_PARAM)
                         .param("to", TO_PARAM))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.averagePrice").isString())
                 .andExpect(jsonPath("$.averagePrice").value("0.00000001"));
+    }
+
+    @Test
+    void getPricesItemsAreSerializedAsPlainStringsWithoutScientificNotation() throws Exception {
+        PriceResponse item = new PriceResponse(
+                "BNBUSDT", new BigDecimal("1E-8"), Instant.parse("2026-09-30T12:00:00Z"));
+        given(priceService.getPrices(FROM, TO, 0, 20))
+                .willReturn(new PricePageResponse(List.of(item), 0, 20, 1L, false));
+
+        mockMvc.perform(get("/api/v1/prices")
+                        .param("from", FROM_PARAM)
+                        .param("to", TO_PARAM))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].price").isString())
+                .andExpect(jsonPath("$.items[0].price").value("0.00000001"));
     }
 
     @Test

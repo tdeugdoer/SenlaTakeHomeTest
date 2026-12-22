@@ -43,7 +43,7 @@ public class BinanceBackOffPolicy implements BackOffPolicy {
         Throwable lastThrowable = context.retryContext().getLastThrowable();
         int attemptIndex = context.nextAttemptIndex();
         Duration delay = resolveDelay(lastThrowable, attemptIndex);
-        log.warn("Binance avgPrice request failed on retry attempt {}/{}: {}. Retrying after {}",
+        log.warn("Binance avgPrice request failed on attempt {}/{}: {}. Retrying after {}",
                 attemptIndex + 1, Math.max(1, clientProperties.maxAttempts()),
                 lastThrowable != null ? lastThrowable.getMessage() : "unknown error", delay);
         try {

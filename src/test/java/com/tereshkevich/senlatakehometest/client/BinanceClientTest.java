@@ -414,6 +414,29 @@ class BinanceClientTest {
         verifyRequestCount(1);
     }
 
+    @Test
+    void fetchAvgPriceRetriesAfterReadTimeoutAndSucceedsOnSecondAttempt() {
+        wireMock.stubFor(get(urlPathEqualTo(AVG_PRICE_PATH))
+                .inScenario("retry-timeout")
+                .whenScenarioStateIs(Scenario.STARTED)
+                .willReturn(jsonResponse(200, "{\"mins\":5,\"price\":\"1.00000000\"}")
+                        .withFixedDelay(1500))
+                .willSetStateTo("success"));
+        wireMock.stubFor(get(urlPathEqualTo(AVG_PRICE_PATH))
+                .inScenario("retry-timeout")
+                .whenScenarioStateIs("success")
+                .willReturn(jsonResponse(200, "{\"mins\":5,\"price\":\"612.34500000\"}")));
+
+        BinanceClient client = createClient(2, DEFAULT_BACKOFF, DEFAULT_MAX_RETRY_AFTER,
+                DEFAULT_MAX_RETRY_BACKOFF, Duration.ofMillis(250));
+
+        BigDecimal price = client.fetchAvgPrice(SYMBOL);
+
+        assertThat(price).isEqualTo(new BigDecimal("612.34500000"));
+        assertThat(sleeps).containsExactly(500L);
+        verifyRequestCount(2);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private BinanceClient defaultClient() {

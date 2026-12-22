@@ -1,5 +1,6 @@
 package com.tereshkevich.senlatakehometest.config;
 
+import java.net.URI;
 import java.time.Duration;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -23,6 +24,20 @@ public record BinanceProperties(
         }
         if (baseUrl == null || baseUrl.isBlank()) {
             throw new IllegalArgumentException("binance.base-url must not be blank");
+        }
+        String trimmedBaseUrl = baseUrl.trim();
+        URI uri;
+        try {
+            uri = URI.create(trimmedBaseUrl);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException(
+                    "binance.base-url must be an absolute http/https URL", ex);
+        }
+        String scheme = uri.getScheme();
+        boolean httpScheme = "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+        if (!uri.isAbsolute() || !httpScheme || uri.getHost() == null || uri.getHost().isBlank()) {
+            throw new IllegalArgumentException(
+                    "binance.base-url must be an absolute http/https URL");
         }
     }
 

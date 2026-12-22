@@ -10,7 +10,7 @@ import org.springframework.retry.backoff.Sleeper;
 /**
  * Application-wide infrastructure beans that are not tied to a specific integration.
  */
-@Configuration
+@Configuration(proxyBeanMethods = false)
 public class AppConfig {
 
     /**
