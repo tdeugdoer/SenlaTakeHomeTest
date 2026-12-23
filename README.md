@@ -14,7 +14,6 @@ PostgreSQL и предоставляет доступ к ним через REST 
 - Liquibase
 - Lombok (`@Slf4j`, `@RequiredArgsConstructor`, `@Getter`)
 - MapStruct (маппинг сущностей в DTO)
-- springdoc-openapi (Swagger UI, OpenAPI 3)
 - JUnit 5, Mockito, Testcontainers, WireMock
 - Docker, Docker Compose
 - Gradle, Git
@@ -25,10 +24,12 @@ PostgreSQL и предоставляет доступ к ним через REST 
 - `service` — бизнес-логика: среднее значение, пагинация, тренд
 - `mapper` — MapStruct-маппер `PriceMapper` (сущность `Price` → DTO)
 - `client` — HTTP-интерфейс Binance (`BinanceApiClient` с `@HttpExchange`), клиент `BinanceClient` (таймауты, классификация ошибок, ретраи через `RetryOperations`) и `BinanceBackOffPolicy`
-- `config` — свойства (`BinanceProperties`), HTTP-клиент Binance (`BinanceClientConfig`), ретраи (`BinanceRetryConfig`), общие бины (`AppConfig`), OpenAPI (`OpenApiConfig`)
+- `config` — свойства (`BinanceProperties`), HTTP-клиент Binance (`BinanceClientConfig`), ретраи (`BinanceRetryConfig`), общие бины (`AppConfig`)
 - `scheduler` — периодический опрос Binance (`@Scheduled`)
 - `repository` — доступ к данным (Spring Data JPA); агрегаты считаются запросами `sum` и `count` без проекций
 - `entity` / `dto` — сущности БД и модели ответов API
+
+Контроллер и сервис документированы Javadoc-комментариями.
 
 Цена хранится в `BigDecimal`, время получения — в `Instant` (UTC).
 Read-only запросы (`latest`, `average`, `prices`, `trend`) выполняются в
@@ -197,21 +198,6 @@ GET /api/v1/prices/trend?from=2026-09-01T00:00:00Z&to=2026-09-30T23:59:59Z
 Если в интервале нет данных или записей недостаточно для расчёта (например,
 всего одна запись), возвращается `404 Not Found` с описанием ошибки.
 
-## Документация API (Swagger UI)
-
-После запуска сервиса доступны:
-
-- Swagger UI: `http://localhost:8080/swagger-ui.html` (редирект) и
-  `http://localhost:8080/swagger-ui/index.html`
-- OpenAPI-спецификация (JSON): `http://localhost:8080/v3/api-docs`
-
-Спецификация генерируется springdoc-openapi: `OpenApiConfig` задаёт метаданные
-OpenAPI (название, версию, описание), пути springdoc настроены в
-`application.yaml`, а описания эндпоинтов, параметров и ответов (включая ошибки
-в формате `application/problem+json`) добавляются программно через
-`OpenApiCustomizer` в `OpenApiConfig`; контроллер `PriceController` содержит
-только Spring MVC-аннотации и код методов.
-
 ## Конфигурация и отказоустойчивость
 
 ### `BinanceClientConfig`
@@ -315,7 +301,7 @@ Spring Retry с кастомной `BinanceBackOffPolicy`: он не требу�
   маппинг MapStruct, планировщик, клиент Binance и `BinanceBackOffPolicy`/`RetryTemplate`,
   разбор `Retry-After`.
 - Интеграционные тесты (Testcontainers, WireMock) — контроллеры, JPA, Liquibase,
-  взаимодействие с Binance, OpenAPI/Swagger UI. Они используют Testcontainers
+  взаимодействие с Binance. Они используют Testcontainers
   и при отсутствии Docker пропускаются (`disabledWithoutDocker = true`),
   поэтому для полного прогона нужен запущенный Docker.
 

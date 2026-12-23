@@ -31,6 +31,14 @@ import com.tereshkevich.senlatakehometest.repository.PriceRepository;
 
 import lombok.RequiredArgsConstructor;
 
+/**
+ * Business logic for reading and saving average Binance prices.
+ *
+ * <p>Periods use an inclusive {@code [from, to]} range over {@code fetchedAt}.
+ * Read-only operations run in a {@code REPEATABLE_READ} transaction so that
+ * multiple queries within one method see a consistent snapshot. Missing data is
+ * reported through exceptions that the API layer maps to {@code 404 Not Found}.
+ */
 @Service
 @RequiredArgsConstructor
 public class PriceService {
@@ -43,6 +51,13 @@ public class PriceService {
     private final Clock clock;
     private final PriceMapper priceMapper;
 
+    /**
+     * Returns the most recently stored price for the configured symbol, ordered
+     * by {@code fetchedAt} descending and then by {@code id} descending.
+     *
+     * @return the latest stored price record
+     * @throws PriceNotFoundException if no price has been stored for the symbol
+     */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PriceResponse getLatest() {
         String symbol = properties.symbol();
@@ -52,6 +67,18 @@ public class PriceService {
         return priceMapper.toPriceResponse(price);
     }
 
+    /**
+     * Returns the arithmetic mean of stored prices for the configured symbol
+     * whose {@code fetchedAt} falls within the inclusive period {@code [from, to]}.
+     *
+     * <p>The result has scale {@code 8} and is rounded with {@code HALF_UP}.
+     *
+     * @param from period start (inclusive)
+     * @param to   period end (inclusive)
+     * @return average price over the period
+     * @throws InvalidRequestException if a boundary is {@code null} or {@code from} is after {@code to}
+     * @throws PriceNotFoundException  if the period contains no records
+     */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AveragePriceResponse getAverage(Instant from, Instant to) {
         validatePeriod(from, to);
@@ -71,6 +98,23 @@ public class PriceService {
         return priceMapper.toAveragePriceResponse(average);
     }
 
+    /**
+     * Returns a page of stored prices for the configured symbol whose
+     * {@code fetchedAt} falls within the inclusive period {@code [from, to]},
+     * ordered by {@code fetchedAt} descending and then by {@code id} descending.
+     *
+     * <p>An empty period yields an empty page with {@code totalElements = 0}
+     * rather than an exception.
+     *
+     * @param from period start (inclusive)
+     * @param to   period end (inclusive)
+     * @param page zero-based page index, must be {@code >= 0}
+     * @param size page size, must be between {@code 1} and {@value #MAX_PAGE_SIZE}
+     * @return requested page of price records
+     * @throws InvalidRequestException if a boundary is {@code null}, {@code from} is after
+     *                                 {@code to}, {@code page} or {@code size} is out of range,
+     *                                 or {@code page * size} exceeds {@link Integer#MAX_VALUE}
+     */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PricePageResponse getPrices(Instant from, Instant to, int page, int size) {
         validatePeriod(from, to);
@@ -84,6 +128,20 @@ public class PriceService {
                 result.getTotalElements(), result.hasNext());
     }
 
+    /**
+     * Calculates the price trend for the configured symbol within the inclusive
+     * period {@code [from, to]} by comparing the earliest and the latest stored
+     * prices ({@code UPWARD}, {@code DOWNWARD} or {@code FLAT}).
+     *
+     * <p>The returned start and end dates are the UTC dates of the earliest and
+     * the latest records inside the period, not the period boundaries themselves.
+     *
+     * @param from period start (inclusive)
+     * @param to   period end (inclusive)
+     * @return trend direction with the UTC dates of the earliest and latest records
+     * @throws InvalidRequestException  if a boundary is {@code null} or {@code from} is after {@code to}
+     * @throws InsufficientDataException if the period contains fewer than two records
+     */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TrendResponse getTrend(Instant from, Instant to) {
         validatePeriod(from, to);
@@ -118,6 +176,15 @@ public class PriceService {
         return new TrendResponse(symbol, startDate, endDate, trend);
     }
 
+    /**
+     * Saves a new price record for the given symbol with {@code fetchedAt} taken
+     * from the injected {@link Clock}.
+     *
+     * @param symbol trading pair, must not be {@code null}
+     * @param price  average price, must not be {@code null}
+     * @return the persisted price entity
+     * @throws NullPointerException if {@code symbol} or {@code price} is {@code null}
+     */
     @Transactional
     public Price savePrice(String symbol, BigDecimal price) {
         Objects.requireNonNull(symbol, "symbol must not be null");
