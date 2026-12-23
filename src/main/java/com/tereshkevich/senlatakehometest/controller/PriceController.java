@@ -39,8 +39,8 @@ public class PriceController {
      *
      * <p>{@code GET /api/v1/prices/latest}.
      *
-     * @return the latest stored price record
-     * @throws PriceNotFoundException if no price has been stored yet
+     * @return the latest stored price record for the configured symbol
+     * @throws PriceNotFoundException if no price has been stored for the configured symbol
      */
     @GetMapping("/latest")
     public PriceResponse getLatest() {
@@ -56,8 +56,10 @@ public class PriceController {
      * @param from period start (inclusive), ISO-8601 instant in UTC
      * @param to   period end (inclusive), ISO-8601 instant in UTC
      * @return average price with scale 8, rounded HALF_UP
-     * @throws InvalidRequestException if a boundary is missing or {@code from} is after {@code to}
-     * @throws PriceNotFoundException  if the period contains no stored prices
+     * @throws InvalidRequestException if {@code from} is after {@code to}; missing or malformed
+     *                                 {@code from}/{@code to} are rejected with 400 by Spring MVC
+     *                                 before this method is invoked
+     * @throws PriceNotFoundException  if the period contains no records for the configured symbol
      */
     @GetMapping("/average")
     public AveragePriceResponse getAverage(
@@ -79,8 +81,10 @@ public class PriceController {
      * @param page zero-based page index, must be {@code >= 0}
      * @param size page size, must be between {@code 1} and {@code 100}
      * @return requested page of price records
-     * @throws InvalidRequestException if the period is invalid, {@code page} or {@code size}
-     *                                 is out of range, or {@code page * size} overflows
+     * @throws InvalidRequestException if {@code from} is after {@code to}, {@code page} or
+     *                                 {@code size} is out of range, or {@code page * size}
+     *                                 overflows; missing or malformed {@code from}/{@code to} are
+     *                                 rejected with 400 by Spring MVC before this method is invoked
      */
     @GetMapping
     public PricePageResponse getPrices(
@@ -102,8 +106,11 @@ public class PriceController {
      * @param to   period end (inclusive), ISO-8601 instant in UTC
      * @return trend direction ({@code UPWARD}, {@code DOWNWARD} or {@code FLAT})
      *         with the UTC dates of the compared records
-     * @throws InvalidRequestException  if a boundary is missing or {@code from} is after {@code to}
-     * @throws InsufficientDataException if the period contains fewer than two records
+     * @throws InvalidRequestException   if {@code from} is after {@code to}; missing or malformed
+     *                                   {@code from}/{@code to} are rejected with 400 by Spring MVC
+     *                                   before this method is invoked
+     * @throws InsufficientDataException if the period contains fewer than two records for the
+     *                                   configured symbol
      */
     @GetMapping("/trend")
     public TrendResponse getTrend(

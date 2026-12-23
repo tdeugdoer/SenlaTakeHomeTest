@@ -37,7 +37,8 @@ import lombok.RequiredArgsConstructor;
  * <p>Periods use an inclusive {@code [from, to]} range over {@code fetchedAt}.
  * Read-only operations run in a {@code REPEATABLE_READ} transaction so that
  * multiple queries within one method see a consistent snapshot. Missing data is
- * reported through exceptions that the API layer maps to {@code 404 Not Found}.
+ * reported through {@link PriceNotFoundException} and {@link InsufficientDataException},
+ * which the API layer maps to {@code 404 Not Found}.
  */
 @Service
 @RequiredArgsConstructor
@@ -139,7 +140,7 @@ public class PriceService {
      * @param from period start (inclusive)
      * @param to   period end (inclusive)
      * @return trend direction with the UTC dates of the earliest and latest records
-     * @throws InvalidRequestException  if a boundary is {@code null} or {@code from} is after {@code to}
+     * @throws InvalidRequestException   if a boundary is {@code null} or {@code from} is after {@code to}
      * @throws InsufficientDataException if the period contains fewer than two records
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
