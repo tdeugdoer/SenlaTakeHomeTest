@@ -1,11 +1,10 @@
 package com.tereshkevich.senlatakehometest.dto;
 
-import java.time.LocalDate;
-
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
-
 import io.swagger.v3.oas.annotations.media.Schema;
+
+import java.time.LocalDate;
 
 @Schema(description = "Price trend over the requested period")
 public record TrendResponse(
@@ -27,4 +26,5 @@ public record TrendResponse(
         DOWNWARD,
         FLAT
     }
+
 }

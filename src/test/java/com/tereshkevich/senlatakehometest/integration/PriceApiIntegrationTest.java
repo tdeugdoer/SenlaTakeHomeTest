@@ -3,6 +3,8 @@ package com.tereshkevich.senlatakehometest.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.emptyOrNullString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -154,6 +156,90 @@ class PriceApiIntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/prices'].get.responses['400']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get.responses['400']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get.responses['404']").exists());
+    }
+
+    @Test
+    void openApiDocsExposePricesTagAndDescribeEveryPriceOperation() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags[0].name").value("Prices"))
+                .andExpect(jsonPath("$.tags[0].description").value(not(emptyOrNullString())))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/latest'].get.tags", contains("Prices")))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/latest'].get.summary")
+                        .value("Latest stored price"))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/latest'].get.description")
+                        .value(not(emptyOrNullString())))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/average'].get.tags", contains("Prices")))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/average'].get.summary")
+                        .value("Average price for a period"))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/average'].get.description")
+                        .value(not(emptyOrNullString())))
+                .andExpect(jsonPath("$.paths['/api/v1/prices'].get.tags", contains("Prices")))
+                .andExpect(jsonPath("$.paths['/api/v1/prices'].get.summary")
+                        .value("Paginated prices for a period"))
+                .andExpect(jsonPath("$.paths['/api/v1/prices'].get.description")
+                        .value(not(emptyOrNullString())))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get.tags", contains("Prices")))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get.summary")
+                        .value("Price trend for a period"))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get.description")
+                        .value(not(emptyOrNullString())));
+    }
+
+    @Test
+    void openApiDocsDescribeEveryPriceQueryParameter() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/prices/average'].get.parameters"
+                        + "[?(@.name == 'from')].description", contains(not(emptyOrNullString()))))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/average'].get.parameters"
+                        + "[?(@.name == 'to')].description", contains(not(emptyOrNullString()))))
+                .andExpect(jsonPath("$.paths['/api/v1/prices'].get.parameters"
+                        + "[?(@.name == 'from')].description", contains(not(emptyOrNullString()))))
+                .andExpect(jsonPath("$.paths['/api/v1/prices'].get.parameters"
+                        + "[?(@.name == 'to')].description", contains(not(emptyOrNullString()))))
+                .andExpect(jsonPath("$.paths['/api/v1/prices'].get.parameters"
+                        + "[?(@.name == 'page')].description", contains(not(emptyOrNullString()))))
+                .andExpect(jsonPath("$.paths['/api/v1/prices'].get.parameters"
+                        + "[?(@.name == 'size')].description", contains(not(emptyOrNullString()))))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get.parameters"
+                        + "[?(@.name == 'from')].description", contains(not(emptyOrNullString()))))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get.parameters"
+                        + "[?(@.name == 'to')].description", contains(not(emptyOrNullString()))));
+    }
+
+    @Test
+    void openApiDocsExposeProblemDetailSchemaReferencedByErrorResponses() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.ProblemDetail").exists())
+                .andExpect(jsonPath("$.components.schemas.ProblemDetail.type").value("object"))
+                .andExpect(jsonPath("$.components.schemas.ProblemDetail.description")
+                        .value(not(emptyOrNullString())))
+                .andExpect(jsonPath("$.components.schemas.ProblemDetail.properties.type.type")
+                        .value("string"))
+                .andExpect(jsonPath("$.components.schemas.ProblemDetail.properties.title.type")
+                        .value("string"))
+                .andExpect(jsonPath("$.components.schemas.ProblemDetail.properties.status.type")
+                        .value("integer"))
+                .andExpect(jsonPath("$.components.schemas.ProblemDetail.properties.detail.type")
+                        .value("string"))
+                .andExpect(jsonPath("$.components.schemas.ProblemDetail.properties.instance.type")
+                        .value("string"))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/latest'].get.responses['404']"
+                        + ".content['application/problem+json'].schema['$ref']")
+                        .value("#/components/schemas/ProblemDetail"))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/latest'].get.responses['404'].description")
+                        .value(not(emptyOrNullString())))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/average'].get.responses['400']"
+                        + ".content['application/problem+json'].schema['$ref']")
+                        .value("#/components/schemas/ProblemDetail"))
+                .andExpect(jsonPath("$.paths['/api/v1/prices'].get.responses['400']"
+                        + ".content['application/problem+json'].schema['$ref']")
+                        .value("#/components/schemas/ProblemDetail"))
+                .andExpect(jsonPath("$.paths['/api/v1/prices/trend'].get.responses['404']"
+                        + ".content['application/problem+json'].schema['$ref']")
+                        .value("#/components/schemas/ProblemDetail"));
     }
 
     @Test

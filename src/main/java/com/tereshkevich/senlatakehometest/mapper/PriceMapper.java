@@ -28,5 +28,6 @@ public interface PriceMapper {
     @Mapping(target = "items", source = "content")
     PricePageResponse toPageResponse(List<Price> content, int page, int size, long totalElements, boolean hasNext);
 
+    @Mapping(target = "averagePrice", source = "averagePrice")
     AveragePriceResponse toAveragePriceResponse(BigDecimal averagePrice);
 }

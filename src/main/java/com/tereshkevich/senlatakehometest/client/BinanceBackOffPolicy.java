@@ -70,7 +70,7 @@ public class BinanceBackOffPolicy implements BackOffPolicy {
         if (cap != null && cap.isZero()) {
             return Duration.ZERO;
         }
-        int shift = Math.min(Math.max(attemptIndex, 0), MAX_BACKOFF_SHIFT);
+        int shift = Math.clamp(attemptIndex, 0, MAX_BACKOFF_SHIFT);
         long factor = 1L << shift;
         if (cap != null) {
             // Проверка до умножения исключает переполнение и сразу возвращает cap, если задержка его превысит.

@@ -44,4 +44,5 @@ public class BinanceClientException extends RuntimeException {
     public Duration getRetryAfter() {
         return retryAfter;
     }
+
 }

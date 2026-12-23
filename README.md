@@ -208,7 +208,9 @@ GET /api/v1/prices/trend?from=2026-09-01T00:00:00Z&to=2026-09-30T23:59:59Z
 Спецификация генерируется springdoc-openapi: `OpenApiConfig` задаёт метаданные
 OpenAPI (название, версию, описание), пути springdoc настроены в
 `application.yaml`, а описания эндпоинтов, параметров и ответов (включая ошибки
-в формате `application/problem+json`) заданы аннотациями в `PriceController`.
+в формате `application/problem+json`) добавляются программно через
+`OpenApiCustomizer` в `OpenApiConfig`; контроллер `PriceController` содержит
+только Spring MVC-аннотации и код методов.
 
 ## Конфигурация и отказоустойчивость
 

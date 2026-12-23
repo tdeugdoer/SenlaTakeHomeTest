@@ -1,4 +1,4 @@
-package com.tereshkevich.senlatakehometest.client;
+package com.tereshkevich.senlatakehometest.dto.client;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
