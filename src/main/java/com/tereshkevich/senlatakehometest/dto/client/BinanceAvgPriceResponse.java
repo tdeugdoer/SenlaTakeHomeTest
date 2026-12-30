@@ -1,7 +1,18 @@
 package com.tereshkevich.senlatakehometest.dto.client;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.tereshkevich.senlatakehometest.exception.client.BinanceClientException;
 
-@JsonIgnoreProperties(ignoreUnknown = true)
-public record BinanceAvgPriceResponse(String price, String mins) {
+import java.math.BigDecimal;
+
+public record BinanceAvgPriceResponse(BigDecimal price) {
+
+    public BinanceAvgPriceResponse {
+        if (price == null) {
+            throw new BinanceClientException("Binance response does not contain an average price");
+        }
+        if (price.signum() <= 0) {
+            throw new BinanceClientException("Binance response contains a non-positive average price");
+        }
+    }
+
 }

@@ -19,7 +19,7 @@ databaseChangeLog:
                     nullable: false
               - column:
                   name: price
-                  type: NUMERIC(38,8)
+                  type: NUMERIC(38,18)
                   constraints:
                     nullable: false
               - column:
@@ -35,12 +35,8 @@ databaseChangeLog:
                   name: symbol
               - column:
                   name: fetched_at
-        - createIndex:
-            indexName: idx_prices_fetched_at
-            tableName: prices
-            columns:
               - column:
-                  name: fetched_at
+                  name: id
       rollback:
         - dropTable:
             tableName: prices

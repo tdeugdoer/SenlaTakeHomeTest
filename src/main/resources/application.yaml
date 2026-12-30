@@ -4,8 +4,12 @@ server:
 spring:
   application:
     name: SenlaTakeHomeTest
+  task:
+    scheduling:
+      pool:
+        size: 2
   jackson:
-    write:
+    generator:
       write-bigdecimal-as-plain: true
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/senla}
@@ -35,4 +39,6 @@ binance:
     max-attempts: 3
     retry-backoff: PT0.5S
     max-retry-backoff: PT10S
-    max-retry-after: PT10S
+    limits-refresh-interval: PT3H
+    limits-refresh-enabled: true
+    weight-safety-percent: 90

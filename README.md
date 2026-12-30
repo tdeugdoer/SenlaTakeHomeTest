@@ -6,14 +6,12 @@ PostgreSQL и предоставляет доступ к ним через REST 
 
 ## Стек
 
-- Java 25
-- Spring Boot (Core, MVC, Data JPA, Validation, Scheduling)
-- Spring HTTP Interface (`@ImportHttpServices`, `@HttpExchange`)
-- Spring Retry (`RetryTemplate`, `BackOffPolicy`, `Sleeper`)
+- Java 21
+- Spring Boot 3.5 (Core, Spring MVC `RestClient`, Data JPA, Validation, Scheduling)
+- Spring Retry (`RetryTemplate`, `ExponentialBackOffPolicy`, `Sleeper`)
 - PostgreSQL
 - Liquibase
 - Lombok (`@Slf4j`, `@RequiredArgsConstructor`, `@Getter`)
-- MapStruct (маппинг сущностей в DTO)
 - JUnit 5, Mockito, Testcontainers, WireMock
 - Docker, Docker Compose
 - Gradle, Git
@@ -22,26 +20,26 @@ PostgreSQL и предоставляет доступ к ним через REST 
 
 - `controller` — REST-контроллеры, валидация входных параметров, обработка ошибок (`ProblemDetail`)
 - `service` — бизнес-логика: среднее значение, пагинация, тренд
-- `mapper` — MapStruct-маппер `PriceMapper` (сущность `Price` → DTO)
-- `client` — HTTP-интерфейс Binance (`BinanceApiClient` с `@HttpExchange`), клиент `BinanceClient` (таймауты, классификация ошибок, ретраи через `RetryOperations`) и `BinanceBackOffPolicy`
+- `client` — HTTP-клиент Binance: бин `RestClient binanceRestClient` (собран в `BinanceClientConfig`), `BinanceClient` (вызовы `/api/v3/avgPrice` и `/api/v3/exchangeInfo` через `RetryOperations`), глобальный лимитер `BinanceRateLimiter` и HTTP-интерцептор `BinanceRateLimitInterceptor`
 - `config` — свойства (`BinanceProperties`), HTTP-клиент Binance (`BinanceClientConfig`), ретраи (`BinanceRetryConfig`), общие бины (`AppConfig`)
-- `scheduler` — периодический опрос Binance (`@Scheduled`)
-- `repository` — доступ к данным (Spring Data JPA); агрегаты считаются запросами `sum` и `count` без проекций
-- `entity` / `dto` — сущности БД и модели ответов API
-
-Контроллер и сервис документированы Javadoc-комментариями.
+- `scheduler` — периодический опрос Binance (`@Scheduled`) и загрузка лимитов (`BinanceLimitsService`)
+- `util` — утилиты (`BinanceRateLimitUtils`)
+- `repository` — доступ к данным (Spring Data JPA); средняя цена считается одним агрегатным запросом `count` + `sum` с проекцией `PriceRepository.PriceAggregate`
+- `entity` / `dto` — сущности БД и модели ответов API (маппинг `Price` → DTO выполняется статическими фабриками `PriceResponse.from` / `PricePageResponse.from`)
 
 Цена хранится в `BigDecimal`, время получения — в `Instant` (UTC).
-Read-only запросы (`latest`, `average`, `prices`, `trend`) выполняются в
-транзакции с изоляцией `REPEATABLE_READ`, поэтому несколько запросов внутри
-одного метода (например, `count` + `sum` или content + count страницы) читают
-согласованный снимок данных.
+Read-only запросы `latest` и `average` выполняются в обычной read-only транзакции
+(один SQL-запрос); запросы `prices` и `trend`, которым нужны согласованные данные
+из двух запросов (content + count страницы, самая ранняя и самая поздняя запись),
+выполняются в read-only транзакции с изоляцией `REPEATABLE_READ`.
 Логирование ведётся через SLF4J с Lombok `@Slf4j`. Ожидаемые сбои обращения к
 Binance логируются на уровне `WARN` без стектрейса, неожиданные ошибки — на
 уровне `ERROR` со стектрейсом.
-`BINANCE_POLL_INTERVAL` валидируется при старте: значение должно быть
-положительным `Duration` не меньше 1 мс (`PT0S`, отрицательные и слишком малые
-значения отклоняются с `IllegalArgumentException`).
+
+Конфигурация (`BinanceProperties`) валидируется при старте средствами Bean
+Validation (`@Validated` + `@NotNull`/`@NotBlank`/`@Size`/`@Min`/`@Max`/`@DurationMin`
+и `@AssertTrue`-проверки URL и соотношения backoff-интервалов): некорректные
+значения приводят к ошибке привязки свойств на старте приложения.
 
 ## Запуск
 
@@ -60,8 +58,8 @@ docker compose up --build
 После запуска сервис начинает периодически опрашивать Binance и сохранять
 записи в БД. Первые данные появятся после первого успешного опроса.
 
-PostgreSQL из `docker-compose.yml` доступен только на localhost
-(`127.0.0.1:5432`), снаружи контейнерной сети порт не публикуется.
+PostgreSQL из `docker-compose.yml` публикует порт только на localhost
+(`127.0.0.1:5432`).
 
 ### Локальный запуск без Docker
 
@@ -77,30 +75,45 @@ PostgreSQL из `docker-compose.yml` доступен только на localhos
 
 | Переменная | Описание | Значение по умолчанию |
 |---|---|---|
-| `BINANCE_POLL_INTERVAL` | Интервал опроса Binance в формате ISO-8601 (`Duration`), должен быть положительным и не меньше 1 мс, например `PT30S` | `PT30S` |
-| `BINANCE_SYMBOL` | Торговая пара для опроса | `BNBUSDT` |
+| `BINANCE_POLL_INTERVAL` | Интервал опроса Binance в формате ISO-8601 (`Duration`), должен быть не меньше 1 мс, например `PT30S` | `PT30S` |
+| `BINANCE_SYMBOL` | Торговая пара для опроса (до 32 символов) | `BNBUSDT` |
 | `BINANCE_BASE_URL` | Базовый URL API Binance, должен быть абсолютным http/https URL | `https://api.binance.com` |
+| `BINANCE_SCHEDULER_ENABLED` | Включён ли периодический опрос Binance (`@Scheduled`) | `true` |
 | `DB_URL` | JDBC URL PostgreSQL | `jdbc:postgresql://localhost:5432/senla` |
 | `DB_USERNAME` | Пользователь БД | `senla` |
-| `DB_PASSWORD` | Пароль БД | `senla` (локальный dev-дефолт; в реальном окружении задаётся только через переменную окружения) |
+| `DB_PASSWORD` | Пароль БД | `senla` |
 | `SERVER_PORT` | Порт HTTP-сервера | `8080` |
+| `BINANCE_CLIENT_CONNECT_TIMEOUT` | Таймаут установки соединения с Binance (ISO-8601 `Duration`, не меньше 1 мс) | `PT3S` |
+| `BINANCE_CLIENT_READ_TIMEOUT` | Таймаут чтения ответа Binance (ISO-8601 `Duration`, не меньше 1 мс) | `PT5S` |
+| `BINANCE_CLIENT_MAX_ATTEMPTS` | Максимальное число попыток запроса к Binance (`>= 1`) | `3` |
+| `BINANCE_CLIENT_RETRY_BACKOFF` | Начальная задержка перед повтором (ISO-8601 `Duration`, не меньше 1 мс) | `PT0.5S` |
+| `BINANCE_CLIENT_MAX_RETRY_BACKOFF` | Максимальная задержка перед повтором (не меньше `retry-backoff`) | `PT10S` |
+| `BINANCE_CLIENT_LIMITS_REFRESH_INTERVAL` | Интервал обновления лимитов Binance (ISO-8601 `Duration`, не меньше 1 мс) | `PT3H` |
+| `BINANCE_CLIENT_LIMITS_REFRESH_ENABLED` | Включена ли загрузка лимитов из `exchangeInfo` | `true` |
+| `BINANCE_CLIENT_WEIGHT_SAFETY_PERCENT` | Порог used weight в процентах от лимита (`1..100`) | `90` |
 
-Значения по умолчанию в таблице — локальные dev-дефолты. В репозитории
-остаётся только явно помеченный локальный dev-дефолт `senla` (для
-`application.yaml` и `docker-compose.yml`); в реальных окружениях `DB_PASSWORD`
-(как и остальные параметры подключения) задаётся только через переменную
-окружения и при необходимости переопределяется.
+Клиентские настройки Binance (`BINANCE_CLIENT_*`) переопределяют значения из
+`application.yaml` через relaxed binding Spring Boot; в `application.yaml`
+заданы перечисленные выше значения по умолчанию.
 
 ## REST API
 
 Все даты передаются в формате ISO-8601 в UTC, например
 `2026-09-01T00:00:00Z`. Интервал `[from, to]` включает обе границы.
 Если `from` позже `to`, возвращается `400 Bad Request`.
-Цены в ответах передаются как строки в plain-формате (без научной нотации):
-в DTO используется `@JsonFormat(shape = JsonFormat.Shape.STRING)`, а глобальная
-настройка `spring.jackson.write.write-bigdecimal-as-plain: true` в
-`application.yaml` гарантирует plain-представление без научной нотации
-(кастомный сериализатор не требуется).
+
+`fetchedAt` записывается в UTC с точностью до секунд
+(`YYYY-MM-DDTHH:mm:ssZ`): при сохранении `Instant.now(clock)` усекается до
+секунд.
+
+Средняя цена в `average` — числовое поле JSON без кавычек и без научной
+нотации: `BigDecimal` с масштабом 8 сериализуется Jackson как JSON-число, а
+`spring.jackson.generator.write-bigdecimal-as-plain: true` в `application.yaml`
+гарантирует plain-представление без экспоненты.
+Цена в `latest` и `items` передаётся строкой в plain-десятичном формате
+(`BigDecimal.toPlainString()`, без экспоненты), поскольку в БД она хранится в
+`NUMERIC(38,18)` и возвращается с 18 знаками после запятой.
+
 Если данных для `latest`, `average` или `trend` нет, возвращается `404 Not Found`.
 
 ### 1. Последняя сохранённая запись
@@ -114,7 +127,7 @@ GET /api/v1/prices/latest
 ```json
 {
   "symbol": "BNBUSDT",
-  "price": "612.34500000",
+  "price": "612.345000000000000000",
   "fetchedAt": "2026-09-30T12:00:00Z"
 }
 ```
@@ -129,9 +142,12 @@ GET /api/v1/prices/average?from=2026-09-01T00:00:00Z&to=2026-09-30T23:59:59Z
 
 ```json
 {
-  "averagePrice": "610.12345679"
+  "averagePrice": 610.12345679
 }
 ```
+
+`averagePrice` — арифметическое среднее сохранённых цен за период с масштабом
+8 и округлением `HALF_UP`.
 
 ### 3. Записи за период с пагинацией
 
@@ -158,7 +174,7 @@ GET /api/v1/prices?from=2026-09-01T00:00:00Z&to=2026-09-30T23:59:59Z&page=0&size
   "items": [
     {
       "symbol": "BNBUSDT",
-      "price": "612.34500000",
+      "price": "612.345000000000000000",
       "fetchedAt": "2026-09-30T12:00:00Z"
     }
   ],
@@ -202,21 +218,22 @@ GET /api/v1/prices/trend?from=2026-09-01T00:00:00Z&to=2026-09-30T23:59:59Z
 
 ### `BinanceClientConfig`
 
-Регистрирует HTTP-интерфейс Binance через `@ImportHttpServices(group = "binance", types = BinanceApiClient.class)`;
-`BinanceApiClient` объявляет `GET /api/v3/avgPrice` аннотациями `@HttpExchange`/`@GetExchange`.
-Бин `RestClientHttpServiceGroupConfigurer` для группы `binance` настраивает `RestClient.Builder`
-через общий helper `configureRestClient(builder, properties)`:
+Объявляет бин `RestClient binanceRestClient`:
 
 - `JdkClientHttpRequestFactory` поверх `java.net.http.HttpClient` с `connectTimeout`
   и `readTimeout` из `binance.client.*` — зависший запрос не блокирует поток
   планировщика;
 - принудительный HTTP/1.1 (не требуется HTTP/2-апгрейд);
-- `baseUrl` нормализуется через `StringUtils.trimTrailingCharacter(baseUrl.trim(), '/')`
-  (убираются завершающие `/`), поэтому путь `/api/v3/avgPrice` корректно склеивается
-  с `BINANCE_BASE_URL`, в том числе с URL WireMock в тестах.
+- `baseUrl` берётся напрямую из `binance.base-url` (`BINANCE_BASE_URL`);
+- подключается `BinanceRateLimitInterceptor`: перед каждым запросом вызывает
+  `BinanceRateLimiter#acquire()`, а после получения любого ответа (включая
+  ошибочные `4xx`/`5xx`/`429`/`418`) передаёт его заголовки и статус в
+  `BinanceRateLimiter#onResponse(...)` до обработки статуса `RestClient`.
 
-Helper `buildRestClient(properties)` собирает standalone `RestClient` с теми же
-настройками для тестов, которым не нужен Spring-контекст.
+`BinanceClient` использует этот `RestClient` и `RetryOperations` для вызовов
+`GET /api/v3/avgPrice?symbol=...` и `GET /api/v3/exchangeInfo`. Ответ
+`avgPrice` должен содержать положительную цену: пустая, нечисловая или
+неположительная (`<= 0`) цена отклоняется `BinanceClientException`.
 
 ### `AppConfig`
 
@@ -224,88 +241,113 @@ Helper `buildRestClient(properties)` собирает standalone `RestClient` с
 
 - `Clock` — `Clock.systemUTC()`, единый источник времени для `fetchedAt`;
   в тестах подменяется фиксированным `Clock`;
-- `Sleeper` — бин Spring Retry `org.springframework.retry.backoff.Sleeper`
-  (`Thread::sleep`), чтобы backoff-политика тестировалась без реальных задержек;
-- `binancePollInterval` — `Duration` из `BinanceProperties.pollInterval()`.
-  Планировщик использует `@Scheduled(fixedDelayString = "#{@binancePollInterval.toMillis()}")`,
-  то есть значение берётся из уже внедрённых типизированных properties, а не из
-  повторно указанного ключа свойства в аннотации. Формат `BINANCE_POLL_INTERVAL`
-  по-прежнему ISO-8601 (`PT30S`), поддержка обеспечивается биндингом `Duration`.
+- `Sleeper` — бин Spring Retry
+  `org.springframework.retry.backoff.Sleeper` (`Thread::sleep`), используемый
+  backoff-политикой и лимитером для ожиданий.
 
-### Ретраи
+Планировщик использует `@Scheduled(fixedDelayString = "${binance.poll-interval}")`;
+Spring парсит ISO-8601-длительность из свойства `binance.poll-interval`
+(`application.yaml`: `${BINANCE_POLL_INTERVAL:PT30S}`).
+
+### Лимиты Binance и ретраи
+
+#### Динамические лимиты и общий лимитер
+
+- `BinanceLimitsService` периодически (`@Scheduled` с `fixedDelay`, интервал
+  `binance.client.limits-refresh-interval`, по умолчанию `PT3H`) запрашивает
+  `GET /api/v3/exchangeInfo` через `BinanceClient#fetchExchangeInfo()`. Первая
+  загрузка выполняется сразу после старта в фоновом потоке планировщика и не
+  блокирует поднятие контекста. Загрузку/обновление лимитов можно отключить
+  свойством `binance.client.limits-refresh-enabled=false`;
+- из `rateLimits` выбирается запись с `rateLimitType = "REQUEST_WEIGHT"`,
+  `interval = "MINUTE"` и положительным `limit` (например, `6000`); её
+  `limit` передаётся в `BinanceRateLimiter#configureLimit(long)`. Заголовок
+  used-weight `X-MBX-USED-WEIGHT-1M` хранится константой в
+  `BinanceRateLimiter`. Лимит не хардкодится; при ошибке загрузки
+  (`BinanceClientException`/`RestClientException` — `WARN` без стектрейса,
+  прочие ошибки — `ERROR` со стектрейсом) или отсутствии подходящей записи
+  (`WARN`) сохраняется предыдущее значение;
+- `BinanceRateLimiter` — единый потокобезопасный singleton-лимитер для всех
+  потоков приложения (состояние защищено `ReentrantLock`). На каждом ответе
+  Binance (включая ошибки) обновляется used weight из заголовка
+  `X-MBX-USED-WEIGHT-1M` (в пределах минуты берётся максимум, чтобы запоздалый
+  ответ не уменьшил счётчик). Заголовок `Date` используется только для
+  определения минуты ответа (UTC): если минута ответа раньше текущей известной
+  минуты, ответ считается устаревшим и его used weight не применяется. Счётчик
+  сбрасывается в начале каждой календарной минуты по времени `clock.instant()`
+  (UTC, только при движении времени вперёд);
+- safety buffer: если `usedWeight >= ceilDiv(limit * weightSafetyPercent, 100)`
+  (`binance.client.weight-safety-percent`, допустимый диапазон `1..100`,
+  рекомендуемое значение 85–90, по умолчанию `90`), новые запросы ожидают
+  начала следующей календарной минуты. Ожидание выполняется до отправки запроса в
+  `BinanceRateLimiter#acquire()`, вне блокировки (sleep вне `ReentrantLock`) и с
+  перепроверкой после пробуждения;
+- при ответах `429`/`418` лимитер немедленно выставляет глобальную паузу для
+  всех потоков: читает `Retry-After` в секундах (только неотрицательное
+  значение, используется полное значение без обрезки; при отсутствии/невалидном
+  заголовке — fallback до начала следующей календарной минуты + 500 мс) и
+  блокирует запросы на `Retry-After + 500 мс`. Время пауз и их длительности считаются от
+  `clock.instant()`. При экстремальном переполнении `Instant` блокировка
+  насыщается до `Instant.MAX`. Пауза не прерывает планировщик: следующий запрос
+  (в том числе из следующего тика) сам ждёт окончания паузы в `acquire()`.
+
+#### Ретраи
 
 Ретраи реализованы через Spring Retry: `BinanceRetryConfig` создаёт бин
 `RetryTemplate`, который внедряется в `BinanceClient` как `RetryOperations`:
 
-- число попыток — `binance.client.max-attempts` (по умолчанию 3,
-  нормализуется к минимуму 1);
-- повторяются только временные ошибки: сеть/таймаут
-  (`ResourceAccessException`), `429 Too Many Requests` и `5xx`;
-  `4xx` (кроме 429), пустой или некорректный ответ не повторяются
-  (`retryOn` проверяет `BinanceClientException#isRetryable`);
-- задержка перед повтором рассчитывается `BinanceBackOffPolicy`: экспоненциальный
-  backoff от `binance.client.retry-backoff` (`PT0.5S`, `PT1S`, ...), ограниченный
-  `binance.client.max-retry-backoff` (`PT10S`); отрицательный/нулевой
-  `retry-backoff` даёт нулевую задержку, `max-retry-backoff` `null`/отрицательный —
-  без ограничения, `PT0S` — нулевую задержку; при переполнении без cap
-  используется максимально представимое `Duration`;
-- для `429` приоритет у заголовка `Retry-After` (секунды или HTTP-date),
-  значение ограничивается `binance.client.max-retry-after` (`PT10S`);
-- ожидание выполняется через Spring Retry `Sleeper`; при `InterruptedException`
-  восстанавливается флаг прерывания потока, а ошибка оборачивается в
-  неретраибельный `BinanceClientException`;
-- после исчерпания попыток последнее `BinanceClientException` логируется в
-  `BinanceClient` на `WARN` без стектрейса и перехватывается планировщиком:
-  планировщик не останавливается, запись в БД не создаётся (в `RetryTemplate`
-  дополнительно оставлен defensive-флаг `setThrowLastExceptionOnExhausted(true)`).
-
-Circuit breaker в сервисе **не используется**: при одном опросе в 30 секунд и
-трёх попытках с ограниченным backoff отдельный размыкатель не даёт выигрыша, а
-планировщик и так изолирует сбои Binance (ошибка не роняет поток и не влияет на
-REST API). При необходимости его можно добавить декларативно, без ручного кода:
-
-- **Resilience4j** (starter для соответствующей версии Spring Boot +
-  `spring-boot-starter-aop`): аннотации
-  `@CircuitBreaker(name = "binance")`, `@Retry(name = "binance")`,
-  `@RateLimiter` на методе клиента; параметры (`slidingWindowSize`,
-  `failureRateThreshold`, `waitDurationInOpenState`, `maxAttempts`,
-  `waitDuration`) задаются в `application.yaml`, fallback — через `@Recover`
-  или `fallbackMethod`;
-- **Spring Cloud Circuit Breaker** (абстракция над Resilience4j) — для
-  программного или конфигурационного подключения размыкателя.
-
-В текущей реализации для ретраев используется программный `RetryTemplate` из
-Spring Retry с кастомной `BinanceBackOffPolicy`: он не требует AOP-прокси и
-`@EnableRetry`, позволяет учитывать `Retry-After` и легко проверяется unit- и
-интеграционными тестами (WireMock + подменяемый `Sleeper`).
+- число попыток — `binance.client.max-attempts` (по умолчанию 3; значения < 1
+  отклоняются валидацией конфигурации при старте);
+- повторяются только сетевые ошибки/таймауты (`ResourceAccessException`) и
+  `5xx` (`RestClientResponseException` с `is5xxServerError`); `4xx`
+  (`400`/`401`/`403`/`404`/`451`), `429` и `418` не ретраятся;
+- задержка перед повтором — стандартный `ExponentialBackOffPolicy`: начальный
+  интервал `binance.client.retry-backoff` (`PT0.5S`), множитель `2.0`,
+  максимальный интервал `binance.client.max-retry-backoff` (`PT10S`), ожидание
+  через Spring Retry `Sleeper`;
+- после исчерпания попыток последнее исключение (`RestClientException`)
+  перехватывается планировщиком и логируется на `WARN` без стектрейса:
+  планировщик не останавливается, запись в БД не создаётся.
+  `BinanceClientException` за некорректный payload (в том числе неположительную
+  цену) возникает в `BinanceClient` после успешного HTTP-ответа и не ретраится.
 
 ## Обработка ошибок
 
-- Ошибка обращения к Binance (сеть, таймаут, `429 Too Many Requests`,
-  `5xx`) логируется и не останавливает планировщик.
-- Для HTTP-клиента заданы таймауты; при `429` учитывается заголовок
-  `Retry-After`; для временных сбоев предусмотрен ограниченный retry.
-- Запись в БД выполняется только после успешного ответа Binance: в рамках
-  одного успешного опроса создаётся не более одной записи; ошибки и ретраи не
-  приводят к дублированию или частичной записи. Повторный успешный опрос
-  создаёт новую запись с новым `fetchedAt`.
+- Ошибка обращения к Binance (сеть, таймаут, `4xx`, `429`, `5xx`) логируется
+  на `WARN` и не останавливает планировщик; неожиданные исключения логируются
+  на `ERROR` со стектрейсом. Некорректный ответ Binance (включая ошибку
+  десериализации и неположительную цену) приводит к `BinanceClientException`,
+  которая логируется на `WARN`. Ошибка запроса к Binance не приводит к вызову
+  сохранения: запись в БД создаётся только после успешного получения валидной
+  цены.
+- Для HTTP-клиента заданы таймауты; глобальный лимитер учитывает
+  `X-MBX-USED-WEIGHT-1M` и safety buffer, а на `429`/`418` выдерживает
+  глобальную паузу `Retry-After + 500 мс` (полное значение Retry-After без
+  обрезки, fallback — до начала следующей календарной минуты + 500 мс);
+  ретраятся только сетевые ошибки и `5xx`.
 - Ошибки валидации запросов возвращаются с кодом `400 Bad Request`.
-- Ошибки HTTP-уровня возвращаются в формате `ProblemDetail`: неизвестный
-  путь — `404`, неподдерживаемый метод — `405`, неподдерживаемый
-  `Content-Type` — `415`. Исключение — `406 Not Acceptable`: он возвращается
-  без тела, так как клиент не принимает `application/problem+json`.
+- Ошибки HTTP-уровня (например, неизвестный путь — `404`,
+  неподдерживаемый метод — `405`) возвращаются в формате `ProblemDetail`.
 
 ## Тесты
 
-- Unit-тесты (JUnit 5, Mockito) — бизнес-логика: средняя цена, тренд, пагинация,
-  маппинг MapStruct, планировщик, клиент Binance и `BinanceBackOffPolicy`/`RetryTemplate`,
-  разбор `Retry-After`.
-- Интеграционные тесты (Testcontainers, WireMock) — контроллеры, JPA, Liquibase,
-  взаимодействие с Binance. Они используют Testcontainers
-  и при отсутствии Docker пропускаются (`disabledWithoutDocker = true`),
-  поэтому для полного прогона нужен запущенный Docker.
+- Unit-тесты `PriceService` (JUnit 5, Mockito): расчёт среднего и округление
+  (`HALF_UP`, масштаб 8), пустой период и `from > to`, тренд
+  `UPWARD`/`DOWNWARD`/`FLAT` и недостаток записей, пагинация и её метаданные,
+  невалидные параметры, последняя запись и отсутствие данных.
+- Unit-тесты `BinanceClient` (JUnit 5, `MockRestServiceServer`):
+  десериализация/валидация `BinanceAvgPriceResponse` (JSON-строка ->
+  `BigDecimal`, отклонение `null`/`0`/отрицательной цены) и `fetchAvgPrice`
+  (успешный ответ, сохранение доменного сообщения об ошибке, оборачивание
+  битого payload).
+- Интеграционные тесты с Testcontainers PostgreSQL и WireMock: БД заполняется
+  SQL-фикстурой (`src/test/resources/sql/prices-test-data.sql`), проверяются все
+  REST-эндпоинты — `/latest` (включая опрос Binance через WireMock и
+  `BinancePriceScheduler`), `/average`, `/prices`, `/trend`.
+- Unit-тест планировщика: успешный опрос сохраняет запись, ошибка Binance не
+  сохраняет запись и не роняет планировщик.
 
-Запуск:
+Запуск (для интеграционного теста нужен Docker):
 
 ```bash
 ./gradlew test
@@ -318,11 +360,13 @@ Spring Retry с кастомной `BinanceBackOffPolicy`: он не требу�
 | Колонка | Тип | Описание |
 |---|---|---|
 | `id` | `BIGSERIAL` | Первичный ключ |
-| `symbol` | `VARCHAR` | Символ торговой пары |
-| `price` | `NUMERIC` | Средняя цена |
+| `symbol` | `VARCHAR(32)` | Символ торговой пары |
+| `price` | `NUMERIC(38,18)` | Средняя цена (точность 18 знаков после запятой) |
 | `fetched_at` | `TIMESTAMPTZ` | Время получения данных от Binance (UTC) |
 
-Индексы: `(symbol, fetched_at)` и `fetched_at`.
+Индекс: один составной `idx_prices_symbol_fetched_at (symbol, fetched_at, id)`
+для выборок по символу с сортировкой по `fetched_at` и `id`.
 
-Схема создаётся и версионируется миграциями Liquibase
-(`src/main/resources/db/changelog`).
+Схема создаётся и версионируется Liquibase (`src/main/resources/db/changelog`):
+единственный changeset `001-create-prices-table` создаёт таблицу `prices`,
+колонку `price NUMERIC(38,18)` и составной индекс `(symbol, fetched_at, id)`.

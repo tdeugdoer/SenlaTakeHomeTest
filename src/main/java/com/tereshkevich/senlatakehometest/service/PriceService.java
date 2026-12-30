@@ -1,13 +1,17 @@
 package com.tereshkevich.senlatakehometest.service;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.Objects;
-
+import com.tereshkevich.senlatakehometest.config.BinanceProperties;
+import com.tereshkevich.senlatakehometest.dto.AveragePriceResponse;
+import com.tereshkevich.senlatakehometest.dto.PricePageResponse;
+import com.tereshkevich.senlatakehometest.dto.PriceResponse;
+import com.tereshkevich.senlatakehometest.dto.TrendResponse;
+import com.tereshkevich.senlatakehometest.dto.TrendResponse.Trend;
+import com.tereshkevich.senlatakehometest.entity.Price;
+import com.tereshkevich.senlatakehometest.exception.InvalidRequestException;
+import com.tereshkevich.senlatakehometest.exception.PriceNotFoundException;
+import com.tereshkevich.senlatakehometest.repository.PriceRepository;
+import com.tereshkevich.senlatakehometest.repository.PriceRepository.PriceAggregate;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -16,30 +20,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.tereshkevich.senlatakehometest.config.BinanceProperties;
-import com.tereshkevich.senlatakehometest.dto.AveragePriceResponse;
-import com.tereshkevich.senlatakehometest.dto.PricePageResponse;
-import com.tereshkevich.senlatakehometest.dto.PriceResponse;
-import com.tereshkevich.senlatakehometest.dto.TrendResponse;
-import com.tereshkevich.senlatakehometest.dto.TrendResponse.Trend;
-import com.tereshkevich.senlatakehometest.entity.Price;
-import com.tereshkevich.senlatakehometest.exception.InsufficientDataException;
-import com.tereshkevich.senlatakehometest.exception.InvalidRequestException;
-import com.tereshkevich.senlatakehometest.exception.PriceNotFoundException;
-import com.tereshkevich.senlatakehometest.mapper.PriceMapper;
-import com.tereshkevich.senlatakehometest.repository.PriceRepository;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 
-import lombok.RequiredArgsConstructor;
-
-/**
- * Business logic for reading and saving average Binance prices.
- *
- * <p>Periods use an inclusive {@code [from, to]} range over {@code fetchedAt}.
- * Read-only operations run in a {@code REPEATABLE_READ} transaction so that
- * multiple queries within one method see a consistent snapshot. Missing data is
- * reported through {@link PriceNotFoundException} and {@link InsufficientDataException},
- * which the API layer maps to {@code 404 Not Found}.
- */
 @Service
 @RequiredArgsConstructor
 public class PriceService {
@@ -50,71 +39,57 @@ public class PriceService {
     private final PriceRepository priceRepository;
     private final BinanceProperties properties;
     private final Clock clock;
-    private final PriceMapper priceMapper;
 
     /**
-     * Returns the most recently stored price for the configured symbol, ordered
-     * by {@code fetchedAt} descending and then by {@code id} descending.
+     * Returns the latest stored price for the configured symbol.
      *
-     * @return the latest stored price record
-     * @throws PriceNotFoundException if no price has been stored for the symbol
+     * @return the latest price record
+     * @throws PriceNotFoundException if no price has been stored
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(readOnly = true)
     public PriceResponse getLatest() {
         String symbol = properties.symbol();
         Price price = priceRepository.findFirstBySymbolOrderByFetchedAtDescIdDesc(symbol)
                 .orElseThrow(() -> new PriceNotFoundException(
                         "No price data found for symbol " + symbol));
-        return priceMapper.toPriceResponse(price);
+        return PriceResponse.from(price);
     }
 
     /**
-     * Returns the arithmetic mean of stored prices for the configured symbol
-     * whose {@code fetchedAt} falls within the inclusive period {@code [from, to]}.
-     *
-     * <p>The result has scale {@code 8} and is rounded with {@code HALF_UP}.
+     * Returns the arithmetic mean for the inclusive {@code [from, to]} period.
+     * The result has scale 8 and is rounded {@code HALF_UP}.
      *
      * @param from period start (inclusive)
      * @param to   period end (inclusive)
-     * @return average price over the period
+     * @return average price
      * @throws InvalidRequestException if a boundary is {@code null} or {@code from} is after {@code to}
      * @throws PriceNotFoundException  if the period contains no records
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(readOnly = true)
     public AveragePriceResponse getAverage(Instant from, Instant to) {
         validatePeriod(from, to);
         String symbol = properties.symbol();
 
-        long count = priceRepository.countBySymbolAndFetchedAtBetween(symbol, from, to);
-        if (count == 0) {
+        PriceAggregate aggregate = priceRepository.aggregatePrice(symbol, from, to);
+        if (aggregate == null || aggregate.count() == 0 || aggregate.total() == null) {
             throw new PriceNotFoundException(
                     "No price data found for symbol " + symbol + " in the requested period");
         }
-        BigDecimal total = priceRepository.sumPrice(symbol, from, to);
-        if (total == null) {
-            throw new PriceNotFoundException(
-                    "No price data found for symbol " + symbol + " in the requested period");
-        }
-        BigDecimal average = total.divide(BigDecimal.valueOf(count), AVERAGE_SCALE, RoundingMode.HALF_UP);
-        return priceMapper.toAveragePriceResponse(average);
+        BigDecimal average = aggregate.total()
+                .divide(BigDecimal.valueOf(aggregate.count()), AVERAGE_SCALE, RoundingMode.HALF_UP);
+        return new AveragePriceResponse(average);
     }
 
     /**
-     * Returns a page of stored prices for the configured symbol whose
-     * {@code fetchedAt} falls within the inclusive period {@code [from, to]},
-     * ordered by {@code fetchedAt} descending and then by {@code id} descending.
-     *
-     * <p>An empty period yields an empty page with {@code totalElements = 0}
-     * rather than an exception.
+     * Returns a page of prices in the inclusive {@code [from, to]} period ordered by
+     * {@code fetchedAt} descending, then {@code id} descending. An empty period returns an empty page.
      *
      * @param from period start (inclusive)
      * @param to   period end (inclusive)
-     * @param page zero-based page index, must be {@code >= 0}
-     * @param size page size, must be between {@code 1} and {@value #MAX_PAGE_SIZE}
-     * @return requested page of price records
-     * @throws InvalidRequestException if a boundary is {@code null}, {@code from} is after
-     *                                 {@code to}, {@code page} or {@code size} is out of range,
-     *                                 or {@code page * size} exceeds {@link Integer#MAX_VALUE}
+     * @param page zero-based page index, {@code >= 0}
+     * @param size page size, between {@code 1} and {@value #MAX_PAGE_SIZE}
+     * @return requested page of prices
+     * @throws InvalidRequestException if the period or pagination parameters are invalid
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PricePageResponse getPrices(Instant from, Instant to, int page, int size) {
@@ -125,23 +100,18 @@ public class PriceService {
         Pageable pageable = PageRequest.of(page, size,
                 Sort.by(Sort.Order.desc("fetchedAt"), Sort.Order.desc("id")));
         Page<Price> result = priceRepository.findBySymbolAndFetchedAtBetween(symbol, from, to, pageable);
-        return priceMapper.toPageResponse(result.getContent(), result.getNumber(), result.getSize(),
-                result.getTotalElements(), result.hasNext());
+        return PricePageResponse.from(result);
     }
 
     /**
-     * Calculates the price trend for the configured symbol within the inclusive
-     * period {@code [from, to]} by comparing the earliest and the latest stored
-     * prices ({@code UPWARD}, {@code DOWNWARD} or {@code FLAT}).
-     *
-     * <p>The returned start and end dates are the UTC dates of the earliest and
-     * the latest records inside the period, not the period boundaries themselves.
+     * Returns the price trend for the inclusive {@code [from, to]} period by comparing
+     * the earliest and latest prices. Dates are the UTC dates of those records.
      *
      * @param from period start (inclusive)
      * @param to   period end (inclusive)
      * @return trend direction with the UTC dates of the earliest and latest records
-     * @throws InvalidRequestException   if a boundary is {@code null} or {@code from} is after {@code to}
-     * @throws InsufficientDataException if the period contains fewer than two records
+     * @throws InvalidRequestException if a boundary is {@code null} or {@code from} is after {@code to}
+     * @throws PriceNotFoundException  if fewer than two records are found
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TrendResponse getTrend(Instant from, Instant to) {
@@ -150,47 +120,42 @@ public class PriceService {
 
         Price earliest = priceRepository
                 .findFirstBySymbolAndFetchedAtBetweenOrderByFetchedAtAscIdAsc(symbol, from, to)
-                .orElseThrow(() -> new InsufficientDataException(
+                .orElseThrow(() -> new PriceNotFoundException(
                         "Not enough data to calculate trend for symbol " + symbol + " in the requested period"));
         Price latest = priceRepository
                 .findFirstBySymbolAndFetchedAtBetweenOrderByFetchedAtDescIdDesc(symbol, from, to)
-                .orElseThrow(() -> new InsufficientDataException(
+                .orElseThrow(() -> new PriceNotFoundException(
                         "Not enough data to calculate trend for symbol " + symbol + " in the requested period"));
         if (isSameRecord(earliest, latest)) {
-            throw new InsufficientDataException(
+            throw new PriceNotFoundException(
                     "Not enough data to calculate trend for symbol " + symbol + " in the requested period");
         }
 
-        int comparison = latest.getPrice().compareTo(earliest.getPrice());
-        Trend trend;
-        if (comparison > 0) {
-            trend = Trend.UPWARD;
-        } else if (comparison < 0) {
-            trend = Trend.DOWNWARD;
-        } else {
-            trend = Trend.FLAT;
-        }
+        Trend trend = switch (latest.getPrice().compareTo(earliest.getPrice())) {
+            case 1 -> Trend.UPWARD;
+            case -1 -> Trend.DOWNWARD;
+            default -> Trend.FLAT;
+        };
 
-        // TrendResponse is a computed value (direction + UTC dates), not a direct entity mapping.
         LocalDate startDate = earliest.getFetchedAt().atZone(ZoneOffset.UTC).toLocalDate();
         LocalDate endDate = latest.getFetchedAt().atZone(ZoneOffset.UTC).toLocalDate();
         return new TrendResponse(symbol, startDate, endDate, trend);
     }
 
     /**
-     * Saves a new price record for the given symbol with {@code fetchedAt} taken
-     * from the injected {@link Clock}.
+     * Saves a price with {@code fetchedAt} taken from the clock and truncated to seconds.
      *
      * @param symbol trading pair, must not be {@code null}
      * @param price  average price, must not be {@code null}
-     * @return the persisted price entity
+     * @return the persisted price
      * @throws NullPointerException if {@code symbol} or {@code price} is {@code null}
      */
     @Transactional
     public Price savePrice(String symbol, BigDecimal price) {
         Objects.requireNonNull(symbol, "symbol must not be null");
         Objects.requireNonNull(price, "price must not be null");
-        Price entity = new Price(symbol, price, Instant.now(clock));
+        Instant fetchedAt = Instant.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        Price entity = new Price(symbol, price, fetchedAt);
         return priceRepository.save(entity);
     }
 
@@ -223,4 +188,5 @@ public class PriceService {
         }
         return first.getId() != null && first.getId().equals(second.getId());
     }
+
 }

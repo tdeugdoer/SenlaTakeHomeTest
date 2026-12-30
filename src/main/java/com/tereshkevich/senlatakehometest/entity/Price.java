@@ -1,18 +1,17 @@
 package com.tereshkevich.senlatakehometest.entity;
 
-import java.math.BigDecimal;
-import java.time.Instant;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+import java.time.Instant;
 
 @Entity
 @Getter
@@ -27,10 +26,10 @@ public class Price {
     @Column(nullable = false, length = 32)
     private String symbol;
 
-    @Column(nullable = false, precision = 38, scale = 8)
+    @Column(nullable = false, precision = 38, scale = 18)
     private BigDecimal price;
 
-    @Column(name = "fetched_at", nullable = false)
+    @Column(nullable = false)
     private Instant fetchedAt;
 
     public Price(String symbol, BigDecimal price, Instant fetchedAt) {
@@ -38,4 +37,5 @@ public class Price {
         this.price = price;
         this.fetchedAt = fetchedAt;
     }
+
 }

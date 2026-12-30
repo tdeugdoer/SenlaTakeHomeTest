@@ -1,20 +1,17 @@
 package com.tereshkevich.senlatakehometest.dto;
 
-import java.math.BigDecimal;
+import com.tereshkevich.senlatakehometest.entity.Price;
+
 import java.time.Instant;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
-
-/**
- * Stored average price record.
- *
- * @param symbol    trading pair
- * @param price     average price serialized as a plain decimal string
- * @param fetchedAt time the price was fetched (UTC)
- */
 public record PriceResponse(
         String symbol,
-        @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal price,
+        String price,
         Instant fetchedAt
 ) {
+
+    public static PriceResponse from(Price price) {
+        return new PriceResponse(price.getSymbol(), price.getPrice().toPlainString(), price.getFetchedAt());
+    }
+
 }
