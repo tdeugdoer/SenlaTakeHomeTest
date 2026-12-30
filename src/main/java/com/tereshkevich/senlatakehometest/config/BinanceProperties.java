@@ -21,7 +21,7 @@ public record BinanceProperties(
         @NotNull @DurationMin(millis = 1) @DefaultValue("PT30S") Duration pollInterval,
         @NotBlank @Size(max = 32) @DefaultValue("BNBUSDT") String symbol,
         @NotBlank @URL(regexp = "^https?://.+", message = "binance.base-url must be an http or https URL")
-        @DefaultValue("https://binance.com") String baseUrl,
+        @DefaultValue("https://api.binance.com") String baseUrl,
         @Valid @NotNull @DefaultValue Scheduler scheduler,
         @Valid @NotNull @DefaultValue Client client
 ) {
