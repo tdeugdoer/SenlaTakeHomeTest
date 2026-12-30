@@ -17,7 +17,6 @@ public class BinanceRetryConfig {
 
         ExponentialBackOffPolicy backOff = new ExponentialBackOffPolicy();
         backOff.setInitialInterval(client.retryBackoff().toMillis());
-        backOff.setMultiplier(2.0);
         backOff.setMaxInterval(client.maxRetryBackoff().toMillis());
         backOff.setSleeper(sleeper);
 

@@ -1,7 +1,7 @@
 # SenlaTakeHomeTest — сервис сбора и анализа средней цены Binance
 
-Сервис по расписанию запрашивает среднюю цену торговой пары на Binance
-(`https://api.binance.com/api/v3/avgPrice`), сохраняет полученные значения в
+Сервис по расписанию запрашивает среднюю цену торговой пары на Binance (`https://api.binance.com/api/v3/avgPrice`),
+сохраняет полученные значения в
 PostgreSQL и предоставляет доступ к ним через REST API.
 
 ## Стек
@@ -20,16 +20,21 @@ PostgreSQL и предоставляет доступ к ним через REST 
 
 - `controller` — REST-контроллеры, валидация входных параметров, обработка ошибок (`ProblemDetail`)
 - `service` — бизнес-логика: среднее значение, пагинация, тренд
-- `client` — HTTP-клиент Binance: бин `RestClient binanceRestClient` (собран в `BinanceClientConfig`), `BinanceClient` (вызовы `/api/v3/avgPrice` и `/api/v3/exchangeInfo` через `RetryOperations`), глобальный лимитер `BinanceRateLimiter` и HTTP-интерцептор `BinanceRateLimitInterceptor`
-- `config` — свойства (`BinanceProperties`), HTTP-клиент Binance (`BinanceClientConfig`), ретраи (`BinanceRetryConfig`), общие бины (`AppConfig`)
+- `client` — HTTP-клиент Binance: бин `RestClient binanceRestClient` (собран в `BinanceClientConfig`), `BinanceClient`
+  (вызовы `/api/v3/avgPrice` и `/api/v3/exchangeInfo` через `RetryOperations`), глобальный лимитер `BinanceRateLimiter`
+  и HTTP-интерцептор `BinanceRateLimitInterceptor`
+- `config` — свойства (`BinanceProperties`), HTTP-клиент Binance (`BinanceClientConfig`), ретраи (`BinanceRetryConfig`),
+  общие бины (`AppConfig`)
 - `scheduler` — периодический опрос Binance (`@Scheduled`) и загрузка лимитов (`BinanceLimitsService`)
 - `util` — утилиты (`BinanceRateLimitUtils`)
-- `repository` — доступ к данным (Spring Data JPA); средняя цена считается одним агрегатным запросом `count` + `sum` с проекцией `PriceRepository.PriceAggregate`
-- `entity` / `dto` — сущности БД и модели ответов API (маппинг `Price` → DTO выполняется статическими фабриками `PriceResponse.from` / `PricePageResponse.from`)
+- `repository` — доступ к данным (Spring Data JPA); средняя цена считается одним агрегатным запросом `count` + `sum` с
+  проекцией `PriceRepository.PriceAggregate`
+- `entity` / `dto` — сущности БД и модели ответов API (маппинг `Price` → DTO выполняется статическими фабриками
+  `PriceResponse.from` / `PricePageResponse.from`)
 
 Цена хранится в `BigDecimal`, время получения — в `Instant` (UTC).
-Read-only запросы `latest` и `average` выполняются в обычной read-only транзакции
-(один SQL-запрос); запросы `prices` и `trend`, которым нужны согласованные данные
+Read-only запросы `latest` и `average` выполняются в обычной read-only транзакции (один SQL-запрос); запросы `prices` и
+`trend`, которым нужны согласованные данные
 из двух запросов (content + count страницы, самая ранняя и самая поздняя запись),
 выполняются в read-only транзакции с изоляцией `REPEATABLE_READ`.
 Логирование ведётся через SLF4J с Lombok `@Slf4j`. Ожидаемые сбои обращения к
@@ -58,8 +63,7 @@ docker compose up --build
 После запуска сервис начинает периодически опрашивать Binance и сохранять
 записи в БД. Первые данные появятся после первого успешного опроса.
 
-PostgreSQL из `docker-compose.yml` публикует порт только на localhost
-(`127.0.0.1:5432`).
+PostgreSQL из `docker-compose.yml` публикует порт только на localhost (`127.0.0.1:5432`).
 
 ### Локальный запуск без Docker
 
@@ -73,24 +77,24 @@ PostgreSQL из `docker-compose.yml` публикует порт только н
 
 ## Переменные окружения
 
-| Переменная | Описание | Значение по умолчанию |
-|---|---|---|
-| `BINANCE_POLL_INTERVAL` | Интервал опроса Binance в формате ISO-8601 (`Duration`), должен быть не меньше 1 мс, например `PT30S` | `PT30S` |
-| `BINANCE_SYMBOL` | Торговая пара для опроса (до 32 символов) | `BNBUSDT` |
-| `BINANCE_BASE_URL` | Базовый URL API Binance, должен быть абсолютным http/https URL | `https://api.binance.com` |
-| `BINANCE_SCHEDULER_ENABLED` | Включён ли периодический опрос Binance (`@Scheduled`) | `true` |
-| `DB_URL` | JDBC URL PostgreSQL | `jdbc:postgresql://localhost:5432/senla` |
-| `DB_USERNAME` | Пользователь БД | `senla` |
-| `DB_PASSWORD` | Пароль БД | `senla` |
-| `SERVER_PORT` | Порт HTTP-сервера | `8080` |
-| `BINANCE_CLIENT_CONNECT_TIMEOUT` | Таймаут установки соединения с Binance (ISO-8601 `Duration`, не меньше 1 мс) | `PT3S` |
-| `BINANCE_CLIENT_READ_TIMEOUT` | Таймаут чтения ответа Binance (ISO-8601 `Duration`, не меньше 1 мс) | `PT5S` |
-| `BINANCE_CLIENT_MAX_ATTEMPTS` | Максимальное число попыток запроса к Binance (`>= 1`) | `3` |
-| `BINANCE_CLIENT_RETRY_BACKOFF` | Начальная задержка перед повтором (ISO-8601 `Duration`, не меньше 1 мс) | `PT0.5S` |
-| `BINANCE_CLIENT_MAX_RETRY_BACKOFF` | Максимальная задержка перед повтором (не меньше `retry-backoff`) | `PT10S` |
-| `BINANCE_CLIENT_LIMITS_REFRESH_INTERVAL` | Интервал обновления лимитов Binance (ISO-8601 `Duration`, не меньше 1 мс) | `PT3H` |
-| `BINANCE_CLIENT_LIMITS_REFRESH_ENABLED` | Включена ли загрузка лимитов из `exchangeInfo` | `true` |
-| `BINANCE_CLIENT_WEIGHT_SAFETY_PERCENT` | Порог used weight в процентах от лимита (`1..100`) | `90` |
+| Переменная                               | Описание                                                                                              | Значение по умолчанию                    |
+|------------------------------------------|-------------------------------------------------------------------------------------------------------|------------------------------------------|
+| `BINANCE_POLL_INTERVAL`                  | Интервал опроса Binance в формате ISO-8601 (`Duration`), должен быть не меньше 1 мс, например `PT30S` | `PT30S`                                  |
+| `BINANCE_SYMBOL`                         | Торговая пара для опроса (до 32 символов)                                                             | `BNBUSDT`                                |
+| `BINANCE_BASE_URL`                       | Базовый URL API Binance, должен быть абсолютным http/https URL                                        | `https://api.binance.com`                |
+| `BINANCE_SCHEDULER_ENABLED`              | Включён ли периодический опрос Binance (`@Scheduled`)                                                 | `true`                                   |
+| `DB_URL`                                 | JDBC URL PostgreSQL                                                                                   | `jdbc:postgresql://localhost:5432/senla` |
+| `DB_USERNAME`                            | Пользователь БД                                                                                       | `senla`                                  |
+| `DB_PASSWORD`                            | Пароль БД                                                                                             | `senla`                                  |
+| `SERVER_PORT`                            | Порт HTTP-сервера                                                                                     | `8080`                                   |
+| `BINANCE_CLIENT_CONNECT_TIMEOUT`         | Таймаут установки соединения с Binance (ISO-8601 `Duration`, не меньше 1 мс)                          | `PT3S`                                   |
+| `BINANCE_CLIENT_READ_TIMEOUT`            | Таймаут чтения ответа Binance (ISO-8601 `Duration`, не меньше 1 мс)                                   | `PT5S`                                   |
+| `BINANCE_CLIENT_MAX_ATTEMPTS`            | Максимальное число попыток запроса к Binance (`>= 1`)                                                 | `3`                                      |
+| `BINANCE_CLIENT_RETRY_BACKOFF`           | Начальная задержка перед повтором (ISO-8601 `Duration`, не меньше 1 мс)                               | `PT0.5S`                                 |
+| `BINANCE_CLIENT_MAX_RETRY_BACKOFF`       | Максимальная задержка перед повтором (не меньше `retry-backoff`)                                      | `PT10S`                                  |
+| `BINANCE_CLIENT_LIMITS_REFRESH_INTERVAL` | Интервал обновления лимитов Binance (ISO-8601 `Duration`, не меньше 1 мс)                             | `PT3H`                                   |
+| `BINANCE_CLIENT_LIMITS_REFRESH_ENABLED`  | Включена ли загрузка лимитов из `exchangeInfo`                                                        | `true`                                   |
+| `BINANCE_CLIENT_WEIGHT_SAFETY_PERCENT`   | Порог used weight в процентах от лимита (`1..100`)                                                    | `90`                                     |
 
 Клиентские настройки Binance (`BINANCE_CLIENT_*`) переопределяют значения из
 `application.yaml` через relaxed binding Spring Boot; в `application.yaml`
@@ -102,16 +106,16 @@ PostgreSQL из `docker-compose.yml` публикует порт только н
 `2026-09-01T00:00:00Z`. Интервал `[from, to]` включает обе границы.
 Если `from` позже `to`, возвращается `400 Bad Request`.
 
-`fetchedAt` записывается в UTC с точностью до секунд
-(`YYYY-MM-DDTHH:mm:ssZ`): при сохранении `Instant.now(clock)` усекается до
+`fetchedAt` записывается в UTC с точностью до секунд (`YYYY-MM-DDTHH:mm:ssZ`): при сохранении `Instant.now(clock)`
+усекается до
 секунд.
 
 Средняя цена в `average` — числовое поле JSON без кавычек и без научной
 нотации: `BigDecimal` с масштабом 8 сериализуется Jackson как JSON-число, а
 `spring.jackson.generator.write-bigdecimal-as-plain: true` в `application.yaml`
 гарантирует plain-представление без экспоненты.
-Цена в `latest` и `items` передаётся строкой в plain-десятичном формате
-(`BigDecimal.toPlainString()`, без экспоненты), поскольку в БД она хранится в
+Цена в `latest` и `items` передаётся строкой в plain-десятичном формате (`BigDecimal.toPlainString()`, без экспоненты),
+поскольку в БД она хранится в
 `NUMERIC(38,18)` и возвращается с 18 знаками после запятой.
 
 Если данных для `latest`, `average` или `trend` нет, возвращается `404 Not Found`.
@@ -263,10 +267,9 @@ Spring парсит ISO-8601-длительность из свойства `bin
   `interval = "MINUTE"` и положительным `limit` (например, `6000`); её
   `limit` передаётся в `BinanceRateLimiter#configureLimit(long)`. Заголовок
   used-weight `X-MBX-USED-WEIGHT-1M` хранится константой в
-  `BinanceRateLimiter`. Лимит не хардкодится; при ошибке загрузки
-  (`BinanceClientException`/`RestClientException` — `WARN` без стектрейса,
-  прочие ошибки — `ERROR` со стектрейсом) или отсутствии подходящей записи
-  (`WARN`) сохраняется предыдущее значение;
+  `BinanceRateLimiter`. Лимит не хардкодится; при ошибке загрузки (`BinanceClientException`/`RestClientException` —
+  `WARN` без стектрейса,
+  прочие ошибки — `ERROR` со стектрейсом) или отсутствии подходящей записи (`WARN`) сохраняется предыдущее значение;
 - `BinanceRateLimiter` — единый потокобезопасный singleton-лимитер для всех
   потоков приложения (состояние защищено `ReentrantLock`). На каждом ответе
   Binance (включая ошибки) обновляется used weight из заголовка
@@ -288,8 +291,8 @@ Spring парсит ISO-8601-длительность из свойства `bin
   заголовке — fallback до начала следующей календарной минуты + 500 мс) и
   блокирует запросы на `Retry-After + 500 мс`. Время пауз и их длительности считаются от
   `clock.instant()`. При экстремальном переполнении `Instant` блокировка
-  насыщается до `Instant.MAX`. Пауза не прерывает планировщик: следующий запрос
-  (в том числе из следующего тика) сам ждёт окончания паузы в `acquire()`.
+  насыщается до `Instant.MAX`. Пауза не прерывает планировщик: следующий запрос (в том числе из следующего тика) сам
+  ждёт окончания паузы в `acquire()`.
 
 #### Ретраи
 
@@ -331,8 +334,8 @@ Spring парсит ISO-8601-длительность из свойства `bin
 
 ## Тесты
 
-- Unit-тесты `PriceService` (JUnit 5, Mockito): расчёт среднего и округление
-  (`HALF_UP`, масштаб 8), пустой период и `from > to`, тренд
+- Unit-тесты `PriceService` (JUnit 5, Mockito): расчёт среднего и округление (`HALF_UP`, масштаб 8), пустой период и
+  `from > to`, тренд
   `UPWARD`/`DOWNWARD`/`FLAT` и недостаток записей, пагинация и её метаданные,
   невалидные параметры, последняя запись и отсутствие данных.
 - Unit-тесты `BinanceClient` (JUnit 5, `MockRestServiceServer`):
@@ -357,12 +360,12 @@ Spring парсит ISO-8601-длительность из свойства `bin
 
 Таблица `prices`:
 
-| Колонка | Тип | Описание |
-|---|---|---|
-| `id` | `BIGSERIAL` | Первичный ключ |
-| `symbol` | `VARCHAR(32)` | Символ торговой пары |
-| `price` | `NUMERIC(38,18)` | Средняя цена (точность 18 знаков после запятой) |
-| `fetched_at` | `TIMESTAMPTZ` | Время получения данных от Binance (UTC) |
+| Колонка      | Тип              | Описание                                        |
+|--------------|------------------|-------------------------------------------------|
+| `id`         | `BIGSERIAL`      | Первичный ключ                                  |
+| `symbol`     | `VARCHAR(32)`    | Символ торговой пары                            |
+| `price`      | `NUMERIC(38,18)` | Средняя цена (точность 18 знаков после запятой) |
+| `fetched_at` | `TIMESTAMPTZ`    | Время получения данных от Binance (UTC)         |
 
 Индекс: один составной `idx_prices_symbol_fetched_at (symbol, fetched_at, id)`
 для выборок по символу с сортировкой по `fetched_at` и `id`.

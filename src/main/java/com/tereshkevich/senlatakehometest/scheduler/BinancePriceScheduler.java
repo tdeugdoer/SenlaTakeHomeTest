@@ -1,9 +1,9 @@
 package com.tereshkevich.senlatakehometest.scheduler;
 
 import com.tereshkevich.senlatakehometest.client.BinanceClient;
-import com.tereshkevich.senlatakehometest.exception.client.BinanceClientException;
 import com.tereshkevich.senlatakehometest.config.BinanceProperties;
 import com.tereshkevich.senlatakehometest.entity.Price;
+import com.tereshkevich.senlatakehometest.exception.client.BinanceClientException;
 import com.tereshkevich.senlatakehometest.service.PriceService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

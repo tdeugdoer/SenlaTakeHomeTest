@@ -1,26 +1,25 @@
 package com.tereshkevich.senlatakehometest.scheduler;
 
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
-import static org.mockito.Mockito.when;
-
-import java.math.BigDecimal;
-import java.time.Duration;
-import java.time.Instant;
-
+import com.tereshkevich.senlatakehometest.client.BinanceClient;
+import com.tereshkevich.senlatakehometest.config.BinanceProperties;
+import com.tereshkevich.senlatakehometest.entity.Price;
+import com.tereshkevich.senlatakehometest.exception.client.BinanceClientException;
+import com.tereshkevich.senlatakehometest.service.PriceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import com.tereshkevich.senlatakehometest.client.BinanceClient;
-import com.tereshkevich.senlatakehometest.exception.client.BinanceClientException;
-import com.tereshkevich.senlatakehometest.config.BinanceProperties;
-import com.tereshkevich.senlatakehometest.entity.Price;
-import com.tereshkevich.senlatakehometest.service.PriceService;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class BinancePriceSchedulerTest {
@@ -79,4 +78,5 @@ class BinancePriceSchedulerTest {
         verify(binanceClient).fetchAvgPrice(SYMBOL);
         verifyNoInteractions(priceService);
     }
+
 }

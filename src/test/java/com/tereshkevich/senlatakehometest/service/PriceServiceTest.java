@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,6 +57,13 @@ class PriceServiceTest {
     private PriceRepository priceRepository;
 
     private PriceService priceService;
+
+    private static void assertReadOnlyIsolation(Method method, Isolation expectedIsolation) {
+        Transactional transactional = method.getAnnotation(Transactional.class);
+        assertThat(transactional).as("@Transactional on %s", method.getName()).isNotNull();
+        assertThat(transactional.readOnly()).as("readOnly on %s", method.getName()).isTrue();
+        assertThat(transactional.isolation()).as("isolation on %s", method.getName()).isEqualTo(expectedIsolation);
+    }
 
     @BeforeEach
     void setUp() {
@@ -189,8 +197,8 @@ class PriceServiceTest {
         assertThat(pageable.getPageSize()).isEqualTo(2);
         assertThat(pageable.getSort().stream().map(Sort.Order::getProperty).toList())
                 .containsExactly("fetchedAt", "id");
-        assertThat(pageable.getSort().getOrderFor("fetchedAt").getDirection()).isEqualTo(Sort.Direction.DESC);
-        assertThat(pageable.getSort().getOrderFor("id").getDirection()).isEqualTo(Sort.Direction.DESC);
+        assertThat(Objects.requireNonNull(pageable.getSort().getOrderFor("fetchedAt")).getDirection()).isEqualTo(Sort.Direction.DESC);
+        assertThat(Objects.requireNonNull(pageable.getSort().getOrderFor("id")).getDirection()).isEqualTo(Sort.Direction.DESC);
     }
 
     @Test
@@ -292,13 +300,6 @@ class PriceServiceTest {
         assertThat(save).isNotNull();
         assertThat(save.readOnly()).isFalse();
         assertThat(save.isolation()).isEqualTo(Isolation.DEFAULT);
-    }
-
-    private static void assertReadOnlyIsolation(Method method, Isolation expectedIsolation) {
-        Transactional transactional = method.getAnnotation(Transactional.class);
-        assertThat(transactional).as("@Transactional on %s", method.getName()).isNotNull();
-        assertThat(transactional.readOnly()).as("readOnly on %s", method.getName()).isTrue();
-        assertThat(transactional.isolation()).as("isolation on %s", method.getName()).isEqualTo(expectedIsolation);
     }
 
     private void stubTrend(Price earliest, Price latest) {

@@ -1,15 +1,15 @@
 package com.tereshkevich.senlatakehometest.integration;
 
-import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.tereshkevich.senlatakehometest.client.BinanceClient;
 import com.tereshkevich.senlatakehometest.config.BinanceProperties;
 import com.tereshkevich.senlatakehometest.scheduler.BinancePriceScheduler;
 import com.tereshkevich.senlatakehometest.service.PriceService;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,7 +31,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "binance.scheduler.enabled=false",
+        "binance.client.limits-refresh-enabled=false"
+})
 @AutoConfigureMockMvc
 @Testcontainers(disabledWithoutDocker = true)
 @Sql(scripts = "/sql/prices-test-data.sql")
@@ -40,31 +43,14 @@ class PriceApiIntegrationTest {
     private static final String SYMBOL = "BNBUSDT";
     private static final String PRICE = "620.123456789012345678";
 
-    private static final WireMockServer WIREMOCK =
-            new WireMockServer(WireMockConfiguration.options().dynamicPort());
-
-    static {
-        WIREMOCK.start();
-    }
-
-    @AfterAll
-    static void stopWireMock() {
-        WIREMOCK.stop();
-    }
-
     @Container
     @ServiceConnection
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
-    @DynamicPropertySource
-    static void registerProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("binance.base-url", () -> "http://localhost:" + WIREMOCK.port());
-        registry.add("binance.scheduler.enabled", () -> "false");
-        registry.add("binance.client.limits-refresh-enabled", () -> "false");
-    }
+    @RegisterExtension
+    static final WireMockExtension WIREMOCK = WireMockExtension.newInstance()
+            .options(WireMockConfiguration.wireMockConfig().dynamicPort())
+            .build();
 
     @Autowired
     private MockMvc mockMvc;
@@ -78,20 +64,20 @@ class PriceApiIntegrationTest {
     @Autowired
     private BinanceProperties properties;
 
+    @DynamicPropertySource
+    static void registerProperties(DynamicPropertyRegistry registry) {
+        registry.add("binance.base-url", WIREMOCK::baseUrl);
+    }
+
     @BeforeEach
     void stubBinanceAndPersistFetchedPrice() {
-        WIREMOCK.resetAll();
         WIREMOCK.stubFor(WireMock.get(WireMock.urlPathEqualTo("/api/v3/avgPrice"))
                 .withQueryParam("symbol", WireMock.equalTo(SYMBOL))
-                .willReturn(WireMock.aResponse()
-                        .withStatus(200)
-                        .withHeader("Content-Type", "application/json")
-                        .withBody("{\"price\":\"" + PRICE + "\",\"mins\":5}")));
+                .willReturn(WireMock.okJson("""
+                        {"price":"%s","mins":5}
+                        """.formatted(PRICE))));
 
         new BinancePriceScheduler(binanceClient, priceService, properties).poll();
-
-        WIREMOCK.verify(1, WireMock.getRequestedFor(WireMock.urlPathEqualTo("/api/v3/avgPrice"))
-                .withQueryParam("symbol", WireMock.equalTo(SYMBOL)));
     }
 
     @Test

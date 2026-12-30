@@ -11,7 +11,10 @@ public record PriceResponse(
 ) {
 
     public static PriceResponse from(Price price) {
-        return new PriceResponse(price.getSymbol(), price.getPrice().toPlainString(), price.getFetchedAt());
+        return new PriceResponse(
+                price.getSymbol(),
+                price.getPrice().toPlainString(),
+                price.getFetchedAt());
     }
 
 }

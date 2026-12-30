@@ -9,9 +9,6 @@ public record BinanceExchangeInfoResponse(List<RateLimit> rateLimits) {
     private static final String REQUEST_WEIGHT = "REQUEST_WEIGHT";
     private static final String MINUTE_INTERVAL = "MINUTE";
 
-    public record RateLimit(String rateLimitType, String interval, int limit) {
-    }
-
     /**
      * Returns the first positive {@code REQUEST_WEIGHT} per-minute {@code limit} declared in the response.
      * Null entries and a null list are ignored.
@@ -29,6 +26,9 @@ public record BinanceExchangeInfoResponse(List<RateLimit> rateLimits) {
                         && rateLimit.limit() > 0)
                 .mapToInt(RateLimit::limit)
                 .findFirst();
+    }
+
+    public record RateLimit(String rateLimitType, String interval, int limit) {
     }
 
 }

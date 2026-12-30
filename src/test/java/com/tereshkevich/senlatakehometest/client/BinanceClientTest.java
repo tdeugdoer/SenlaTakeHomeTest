@@ -29,12 +29,12 @@ class BinanceClientTest {
 
     private final ObjectMapper mapper = Jackson2ObjectMapperBuilder.json().build();
 
-    private BinanceClient clientWith(RestClient.Builder builder) {
-        return new BinanceClient(builder.build(), RetryTemplate.builder().maxAttempts(1).build());
-    }
-
     private static RestClient.Builder localhostBuilder() {
         return RestClient.builder().baseUrl("http://localhost");
+    }
+
+    private BinanceClient clientWith(RestClient.Builder builder) {
+        return new BinanceClient(builder.build(), RetryTemplate.builder().maxAttempts(1).build());
     }
 
     @Test

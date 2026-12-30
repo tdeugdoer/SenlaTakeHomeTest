@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_DB: senla
       POSTGRES_USER: ${DB_USERNAME:-senla}
@@ -10,7 +10,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-senla} -d senla"]
+      test: [ "CMD-SHELL", "pg_isready -U ${DB_USERNAME:-senla} -d senla" ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -24,21 +24,8 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/senla
       DB_USERNAME: ${DB_USERNAME:-senla}
       DB_PASSWORD: ${DB_PASSWORD:-senla}
-      BINANCE_POLL_INTERVAL: ${BINANCE_POLL_INTERVAL:-PT30S}
-      BINANCE_SYMBOL: ${BINANCE_SYMBOL:-BNBUSDT}
-      BINANCE_BASE_URL: ${BINANCE_BASE_URL:-https://api.binance.com}
-      BINANCE_SCHEDULER_ENABLED: ${BINANCE_SCHEDULER_ENABLED:-true}
-      BINANCE_CLIENT_CONNECT_TIMEOUT: ${BINANCE_CLIENT_CONNECT_TIMEOUT:-PT3S}
-      BINANCE_CLIENT_READ_TIMEOUT: ${BINANCE_CLIENT_READ_TIMEOUT:-PT5S}
-      BINANCE_CLIENT_MAX_ATTEMPTS: ${BINANCE_CLIENT_MAX_ATTEMPTS:-3}
-      BINANCE_CLIENT_RETRY_BACKOFF: ${BINANCE_CLIENT_RETRY_BACKOFF:-PT0.5S}
-      BINANCE_CLIENT_MAX_RETRY_BACKOFF: ${BINANCE_CLIENT_MAX_RETRY_BACKOFF:-PT10S}
-      BINANCE_CLIENT_LIMITS_REFRESH_INTERVAL: ${BINANCE_CLIENT_LIMITS_REFRESH_INTERVAL:-PT3H}
-      BINANCE_CLIENT_LIMITS_REFRESH_ENABLED: ${BINANCE_CLIENT_LIMITS_REFRESH_ENABLED:-true}
-      BINANCE_CLIENT_WEIGHT_SAFETY_PERCENT: ${BINANCE_CLIENT_WEIGHT_SAFETY_PERCENT:-90}
-      SERVER_PORT: ${SERVER_PORT:-8080}
     ports:
-      - "${SERVER_PORT:-8080}:${SERVER_PORT:-8080}"
+      - "${SERVER_PORT:-8080}:8080"
     restart: unless-stopped
 
 volumes:
